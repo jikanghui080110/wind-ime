@@ -1,0 +1,67 @@
+{
+  "cc-cedict": {
+    "attribution": "cc_cedict.txt from mozillazg/phrase-pinyin-data (commit 99b9fa87), a conversion of CC-CEDICT (https://cc-cedict.org) to simplified headword -> toned pinyin. CC-CEDICT is Copyright (c) CC-CEDICT contributors and licensed CC BY-SA 4.0; the converted file is redistributed under the same CC BY-SA 4.0 terms.",
+    "commit": "99b9fa87503f6598c94dd7c083c170b71675410b",
+    "files": {
+      "LICENSE-CC-BY-SA-4.0.txt": {
+        "url": "https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
+      },
+      "cc_cedict.txt": {
+        "git_blob_sha1": "edc2125caac7e4e4debe4234d05a5c67568745b3",
+        "size": 2680510,
+        "upstream_path": "cc_cedict.txt"
+      }
+    },
+    "homepage": "https://cc-cedict.org",
+    "license": "CC-BY-SA-4.0",
+    "repo": "mozillazg/phrase-pinyin-data"
+  },
+  "jieba": {
+    "attribution": "jieba (结巴中文分词) dict.txt, Copyright (c) 2013 Sun Junyi, MIT License",
+    "commit": "67fa2e36e72f69d9134b8a1037b83fbb070b9775",
+    "files": {
+      "LICENSE": {
+        "git_blob_sha1": "9d7e66b431461c785329a1b52199d4207daefacc",
+        "size": 1075,
+        "upstream_path": "LICENSE"
+      },
+      "README.md": {
+        "git_blob_sha1": "ee2ed8aac14264134918eb5abebdd811a6bd63ca",
+        "size": 31879,
+        "upstream_path": "README.md"
+      },
+      "dict.txt": {
+        "git_blob_sha1": "fc6075f64943e1861c420db4da38063de9d8afc5",
+        "size": 5071852,
+        "upstream_path": "jieba/dict.txt"
+      }
+    },
+    "homepage": "https://github.com/fxsjy/jieba",
+    "license": "MIT",
+    "repo": "fxsjy/jieba"
+  },
+  "phrase-pinyin-data": {
+    "attribution": "phrase-pinyin-data pinyin.txt, Copyright (c) 2017 mozillazg, MIT License",
+    "commit": "99b9fa87503f6598c94dd7c083c170b71675410b",
+    "files": {
+      "LICENSE": {
+        "git_blob_sha1": "8ff7942e2030d9fa4bb1c8766d184abd9d45a695",
+        "size": 1066,
+        "upstream_path": "LICENSE"
+      },
+      "README.md": {
+        "git_blob_sha1": "ff74911ce901ead9db022ae5d127df2f49000c4b",
+        "size": 2565,
+        "upstream_path": "README.md"
+      },
+      "pinyin.txt": {
+        "git_blob_sha1": "46bd2aefca9420fa6ec81f9fac3eb5de62e7e742",
+        "size": 1257452,
+        "upstream_path": "pinyin.txt"
+      }
+    },
+    "homepage": "https://github.com/mozillazg/phrase-pinyin-data",
+    "license": "MIT",
+    "repo": "mozillazg/phrase-pinyin-data"
+  }
+}

@@ -1,0 +1,841 @@
+# Wind 手工维护的固定名称与固定搭配词表（Tools/build_dict.py 在 base/extra/corpus 之后合并，
+# 权重为最终值；Tools/check_curated_lexicon.py 负责校验读音与冲突）。
+# 格式：词<TAB>空格分隔的无调拼音音节<TAB>权重
+# 权重分层：4000 头部且读音基本唯一；2500 常见；1500 较常见；800 长尾/小品牌。
+# 若同一拼音已有更常用的普通词（王位/王维、理想/李想、礼拜/李白 之类），名称权重会压在该
+# 普通词之下或略低于它，保证名称排在前几位，但不抢走日常用词的首选。
+
+# ---------------------------------------------------------------------------
+# 公司 / 品牌：互联网与科技
+# ---------------------------------------------------------------------------
+腾讯	teng xun	4000
+阿里巴巴	a li ba ba	4000
+阿里云	a li yun	3000
+蚂蚁集团	ma yi ji tuan	2500
+支付宝	zhi fu bao	5000
+淘宝	tao bao	5000
+天猫	tian mao	4000
+京东	jing dong	4000
+拼多多	pin duo duo	4000
+美团	mei tuan	4000
+美团外卖	mei tuan wai mai	2500
+美团点评	mei tuan dian ping	1200
+大众点评	da zhong dian ping	3000
+饿了么	e le me	2500
+网易	wang yi	4000
+网易云音乐	wang yi yun yin yue	3000
+网易新闻	wang yi xin wen	1200
+字节跳动	zi jie tiao dong	4000
+抖音	dou yin	4000
+今日头条	jin ri tou tiao	3000
+西瓜视频	xi gua shi pin	1500
+火山引擎	huo shan yin qing	1000
+懂车帝	dong che di	1500
+飞书	fei shu	4000
+钉钉	ding ding	4000
+企业微信	qi ye wei xin	2500
+腾讯会议	teng xun hui yi	2500
+腾讯文档	teng xun wen dang	2000
+腾讯视频	teng xun shi pin	3000
+腾讯新闻	teng xun xin wen	1500
+腾讯地图	teng xun di tu	1000
+腾讯元宝	teng xun yuan bao	1000
+百度	bai du	5000
+百度地图	bai du di tu	2500
+百度网盘	bai du wang pan	2500
+百度输入法	bai du shu ru fa	2000
+百度文库	bai du wen ku	1200
+百度智能云	bai du zhi neng yun	800
+小度	xiao du	1200
+华为	hua wei	5000
+荣耀	rong yao	2500
+小米	xiao mi	5000
+红米	hong mi	2000
+大疆	da jiang	2000
+科大讯飞	ke da xun fei	3000
+讯飞	xun fei	2000
+讯飞输入法	xun fei shu ru fa	1500
+讯飞星火	xun fei xing huo	1200
+讯飞听见	xun fei ting jian	800
+中芯国际	zhong xin guo ji	2000
+长江存储	chang jiang cun chu	1200
+紫光展锐	zi guang zhan rui	800
+京东方	jing dong fang	2000
+立讯精密	li xun jing mi	800
+富士康	fu shi kang	2000
+台积电	tai ji dian	2500
+联发科	lian fa ke	2000
+宁德时代	ning de shi dai	3000
+比亚迪	bi ya di	4000
+蔚来	wei lai	2500
+小鹏	xiao peng	2000
+小鹏汽车	xiao peng qi che	1500
+理想汽车	li xiang qi che	2000
+极氪	ji ke	2000
+领克	ling ke	2000
+问界	wen jie	2000
+智界	zhi jie	1000
+享界	xiang jie	800
+尊界	zun jie	800
+腾势	teng shi	1200
+方程豹	fang cheng bao	1000
+哈弗	ha fu	1200
+特斯拉	te si la	4000
+丰田	feng tian	3000
+本田	ben tian	3000
+日产	ri chan	1200
+奥迪	ao di	3000
+宝马	bao ma	3000
+奔驰	ben chi	3000
+保时捷	bao shi jie	2500
+法拉利	fa la li	2500
+兰博基尼	lan bo ji ni	1500
+劳斯莱斯	lao si lai si	1800
+宾利	bin li	1500
+凯迪拉克	kai di la ke	1800
+林肯	lin ken	1500
+雪佛兰	xue fo lan	1500
+别克	bie ke	1500
+福特	fu te	1800
+沃尔沃	wo er wo	1800
+捷豹	jie bao	1500
+路虎	lu hu	1500
+雷克萨斯	lei ke sa si	1800
+马自达	ma zi da	1500
+斯巴鲁	si ba lu	1000
+起亚	qi ya	400
+雪铁龙	xue tie long	1200
+雷诺	lei nuo	1500
+吉普	ji pu	1200
+道奇	dao qi	1200
+奇瑞	qi rui	2000
+荣威	rong wei	1500
+名爵	ming jue	250
+传祺	chuan qi	1500
+五菱	wu ling	1500
+宝骏	bao jun	100
+一汽	yi qi	1800
+上汽	shang qi	1800
+广汽	guang qi	1800
+北汽	bei qi	1500
+江淮汽车	jiang huai qi che	800
+江铃汽车	jiang ling qi che	800
+福田汽车	fu tian qi che	800
+宇通客车	yu tong ke che	800
+雅迪	ya di	300
+爱玛	ai ma	250
+台铃	tai ling	800
+小牛电动	xiao niu dian dong	1000
+国家电网	guo jia dian wang	3000
+中国移动	zhong guo yi dong	3500
+中国联通	zhong guo lian tong	3000
+中国电信	zhong guo dian xin	3000
+中国广电	zhong guo guang dian	1500
+中国石油	zhong guo shi you	3000
+中国石化	zhong guo shi hua	3000
+中国海油	zhong guo hai you	2000
+中国建筑	zhong guo jian zhu	2000
+中国中铁	zhong guo zhong tie	1500
+中国铁建	zhong guo tie jian	1500
+中国交建	zhong guo jiao jian	1200
+中国电建	zhong guo dian jian	1200
+中国能建	zhong guo neng jian	1000
+中国中车	zhong guo zhong che	2000
+中国商飞	zhong guo shang fei	2000
+中国国航	zhong guo guo hang	1800
+东方航空	dong fang hang kong	1800
+南方航空	nan fang hang kong	1800
+海南航空	hai nan hang kong	1500
+厦门航空	xia men hang kong	1500
+深圳航空	shen zhen hang kong	1200
+春秋航空	chun qiu hang kong	1200
+吉祥航空	ji xiang hang kong	800
+顺丰	shun feng	3000
+顺丰速运	shun feng su yun	2500
+中通快递	zhong tong kuai di	2000
+圆通速递	yuan tong su di	2000
+申通快递	shen tong kuai di	1800
+韵达快递	yun da kuai di	1800
+极兔速递	ji tu su di	1500
+德邦快递	de bang kuai di	1500
+京东物流	jing dong wu liu	2000
+菜鸟网络	cai niao wang luo	1500
+丰巢	feng chao	350
+中国邮政	zhong guo you zheng	2500
+工商银行	gong shang yin hang	3000
+建设银行	jian she yin hang	3000
+农业银行	nong ye yin hang	3000
+中国银行	zhong guo yin hang	3000
+交通银行	jiao tong yin hang	2500
+招商银行	zhao shang yin hang	3000
+浦发银行	pu fa yin hang	1800
+中信银行	zhong xin yin hang	1800
+民生银行	min sheng yin hang	1800
+兴业银行	xing ye yin hang	1800
+光大银行	guang da yin hang	1800
+平安银行	ping an yin hang	1800
+中国平安	zhong guo ping an	2500
+中国人寿	zhong guo ren shou	2500
+太平洋保险	tai ping yang bao xian	1200
+新华保险	xin hua bao xian	1000
+泰康保险	tai kang bao xian	800
+万科	wan ke	2500
+碧桂园	bi gui yuan	2500
+恒大	heng da	2500
+融创	rong chuang	1500
+中海地产	zhong hai di chan	1000
+华住	hua zhu	1000
+亚朵	ya duo	1200
+全季	quan ji	700
+汉庭	han ting	1500
+如家	ru jia	600
+锦江酒店	jin jiang jiu dian	800
+
+# ---------------------------------------------------------------------------
+# 公司 / 品牌：消费、零售、餐饮
+# ---------------------------------------------------------------------------
+农夫山泉	nong fu shan quan	3000
+娃哈哈	wa ha ha	3000
+康师傅	kang shi fu	3000
+伊利	yi li	1800
+蒙牛	meng niu	3000
+光明乳业	guang ming ru ye	1000
+三只松鼠	san zhi song shu	1500
+良品铺子	liang pin pu zi	1200
+百草味	bai cao wei	1200
+卫龙	wei long	250
+旺旺	wang wang	1200
+可口可乐	ke kou ke le	3000
+百事可乐	bai shi ke le	2500
+雪碧	xue bi	2000
+芬达	fen da	1500
+红牛	hong niu	2000
+东鹏特饮	dong peng te yin	1200
+元气森林	yuan qi sen lin	2000
+王老吉	wang lao ji	2500
+加多宝	jia duo bao	1500
+六个核桃	liu ge he tao	1000
+双汇	shuang hui	1200
+三全	san quan	1200
+湾仔码头	wan zai ma tou	1200
+李锦记	li jin ji	1200
+涪陵榨菜	fu ling zha cai	1200
+洽洽	qia qia	1000
+老干妈	lao gan ma	2500
+星巴克	xing ba ke	3000
+瑞幸咖啡	rui xing ka fei	3000
+瑞幸	rui xing	3000
+库迪咖啡	ku di ka fei	1000
+喜茶	xi cha	2500
+奈雪的茶	nai xue de cha	1500
+蜜雪冰城	mi xue bing cheng	2500
+茶百道	cha bai dao	1500
+古茗	gu ming	1500
+沪上阿姨	hu shang a yi	1200
+霸王茶姬	ba wang cha ji	1500
+茶颜悦色	cha yan yue se	1200
+麦当劳	mai dang lao	3000
+肯德基	ken de ji	3000
+必胜客	bi sheng ke	2500
+汉堡王	han bao wang	1500
+德克士	de ke shi	1200
+华莱士	hua lai shi	1200
+塔斯汀	ta si ting	1000
+达美乐	da mei le	1000
+赛百味	sai bai wei	1000
+海底捞	hai di lao	4000
+呷哺呷哺	xia bu xia bu	1000
+老乡鸡	lao xiang ji	1200
+杨国福	yang guo fu	1000
+张亮麻辣烫	zhang liang ma la tang	800
+沙县小吃	sha xian xiao chi	1500
+绝味鸭脖	jue wei ya bo	1200
+周黑鸭	zhou hei ya	1500
+煌上煌	huang shang huang	1000
+优衣库	you yi ku	3000
+无印良品	wu yin liang pin	2000
+宜家家居	yi jia jia ju	1500
+迪卡侬	di ka nong	2000
+山姆会员店	shan mu hui yuan dian	2000
+山姆	shan mu	1500
+开市客	kai shi ke	1200
+沃尔玛	wo er ma	2500
+家乐福	jia le fu	2000
+永辉超市	yong hui chao shi	1500
+大润发	da run fa	2000
+华润万家	hua run wan jia	1200
+罗森	luo sen	1200
+美宜佳	mei yi jia	1200
+便利蜂	bian li feng	1200
+名创优品	ming chuang you pin	1500
+泡泡玛特	pao pao ma te	1800
+耐克	nai ke	2500
+阿迪达斯	a di da si	2500
+彪马	biao ma	1500
+安德玛	an de ma	1200
+李宁	li ning	2500
+安踏	an ta	2500
+特步	te bu	1800
+鸿星尔克	hong xing er ke	1800
+匹克	pi ke	1500
+回力	hui li	1200
+波司登	bo si deng	1800
+太平鸟	tai ping niao	1200
+森马	sen ma	1500
+海澜之家	hai lan zhi jia	1500
+雅戈尔	ya ge er	1200
+欧莱雅	ou lai ya	2000
+兰蔻	lan kou	1500
+雅诗兰黛	ya shi lan dai	1800
+资生堂	zi sheng tang	1500
+迪奥	di ao	1500
+香奈儿	xiang nai er	2000
+路易威登	lu yi wei deng	2000
+古驰	gu chi	1500
+爱马仕	ai ma shi	1800
+普拉达	pu la da	1500
+巴黎世家	ba li shi jia	1200
+蔻驰	kou chi	150
+卡地亚	ka di ya	1200
+蒂芙尼	di fu ni	1200
+宝格丽	bao ge li	1200
+劳力士	lao li shi	1800
+欧米茄	ou mi jia	1500
+浪琴	lang qin	1500
+天梭	tian suo	1200
+斯沃琪	si wo qi	1000
+周大福	zhou da fu	1500
+老凤祥	lao feng xiang	1200
+六福珠宝	liu fu zhu bao	800
+
+# ---------------------------------------------------------------------------
+# 软件 / 应用 / 网站
+# ---------------------------------------------------------------------------
+微信支付	wei xin zhi fu	3000
+微信输入法	wei xin shu ru fa	2500
+微信读书	wei xin du shu	1500
+微信群	wei xin qun	1500
+朋友圈	peng you quan	2500
+公众号	gong zhong hao	2500
+小程序	xiao cheng xu	2500
+视频号	shi pin hao	2000
+闲鱼	xian yu	2000
+爱回收	ai hui shou	800
+得物	de wu	2000
+唯品会	wei pin hui	1800
+苏宁易购	su ning yi gou	1800
+淘特	tao te	1000
+盒马	he ma	2000
+盒马鲜生	he ma xian sheng	1800
+叮咚买菜	ding dong mai cai	1500
+美团优选	mei tuan you xuan	1000
+多多买菜	duo duo mai cai	1000
+京东到家	jing dong dao jia	1000
+天猫超市	tian mao chao shi	1000
+小红书	xiao hong shu	3500
+哔哩哔哩	bi li bi li	3000
+哔哩哔哩漫画	bi li bi li man hua	1000
+快手	kuai shou	3500
+微博	wei bo	5000
+知乎	zhi hu	3000
+豆瓣	dou ban	2500
+虎扑	hu pu	1800
+贴吧	tie ba	2000
+脉脉	mai mai	1200
+领英	ling ying	1200
+贝壳找房	bei ke zhao fang	1200
+链家	lian jia	1200
+安居客	an ju ke	1200
+携程	xie cheng	3000
+携程旅行	xie cheng lv xing	1200
+去哪儿	qu na er	2500
+去哪儿旅行	qu na er lv xing	1000
+飞猪	fei zhu	1800
+飞猪旅行	fei zhu lv xing	1000
+同程	tong cheng	1500
+同程旅行	tong cheng lv xing	1000
+艺龙	yi long	450
+途牛	tu niu	1200
+马蜂窝	ma feng wo	1200
+穷游网	qiong you wang	800
+爱彼迎	ai bi ying	1200
+途家	tu jia	1000
+猫眼	mao yan	400
+淘票票	tao piao piao	1200
+猫眼电影	mao yan dian ying	800
+豆瓣电影	dou ban dian ying	800
+高德地图	gao de di tu	2500
+高德	gao de	2000
+搜狗输入法	sou gou shu ru fa	2000
+搜狗	sou gou	1800
+剪映	jian ying	2500
+醒图	xing tu	250
+美图秀秀	mei tu xiu xiu	1800
+美图	mei tu	1500
+稿定设计	gao ding she ji	800
+阿里云盘	a li yun pan	1200
+夸克网盘	kua ke wang pan	1000
+迅雷	xun lei	1800
+印象笔记	yin xiang bi ji	1200
+有道云笔记	you dao yun bi ji	1000
+语雀	yu que	450
+金山文档	jin shan wen dang	1000
+石墨文档	shi mo wen dang	1000
+爱奇艺	ai qi yi	3000
+优酷	you ku	2500
+搜狐视频	sou hu shi pin	1000
+酷狗音乐	ku gou yin yue	2000
+酷我音乐	ku wo yin yue	1200
+喜马拉雅	xi ma la ya	2500
+汽水音乐	qi shui yin yue	800
+番茄小说	fan qie xiao shuo	1500
+七猫小说	qi mao xiao shuo	1000
+掌阅	zhang yue	1000
+起点读书	qi dian du shu	800
+晋江文学城	jin jiang wen xue cheng	1000
+快看漫画	kuai kan man hua	1000
+新浪	xin lang	1800
+新浪新闻	xin lang xin wen	800
+搜狐	sou hu	1500
+凤凰网	feng huang wang	1200
+人民网	ren min wang	1500
+新华网	xin hua wang	1200
+央视网	yang shi wang	1000
+澎湃新闻	peng pai xin wen	1200
+财新	cai xin	1000
+界面新闻	jie mian xin wen	800
+虎嗅	hu xiu	800
+钛媒体	tai mei ti	800
+极客公园	ji ke gong yuan	800
+少数派	shao shu pai	800
+爱范儿	ai fan er	800
+果壳	guo ke	500
+丁香园	ding xiang yuan	1000
+丁香医生	ding xiang yi sheng	1200
+学习强国	xue xi qiang guo	2000
+央视频	yang shi pin	1000
+人民日报	ren min ri bao	3000
+新华社	xin hua she	2500
+菜鸟裹裹	cai niao guo guo	1000
+豆包	dou bao	2500
+通义千问	tong yi qian wen	2000
+通义	tong yi	1200
+文心一言	wen xin yi yan	2000
+智谱清言	zhi pu qing yan	800
+月之暗面	yue zhi an mian	1000
+深度求索	shen du qiu suo	2000
+
+# ---------------------------------------------------------------------------
+# 人名：企业家、科技与公众人物
+# ---------------------------------------------------------------------------
+马云	ma yun	4000
+马化腾	ma hua teng	4000
+雷军	lei jun	4000
+任正非	ren zheng fei	4000
+刘强东	liu qiang dong	4000
+张一鸣	zhang yi ming	4000
+李彦宏	li yan hong	3500
+董明珠	dong ming zhu	3000
+曹德旺	cao de wang	2500
+钟睒睒	zhong shan shan	3000
+王健林	wang jian lin	2500
+许家印	xu jia yin	2000
+丁磊	ding lei	2500
+黄峥	huang zheng	2000
+王兴	wang xing	2000
+张小龙	zhang xiao long	2000
+周鸿祎	zhou hong yi	2000
+罗永浩	luo yong hao	2500
+董宇辉	dong yu hui	2500
+俞敏洪	yu min hong	2500
+李佳琦	li jia qi	2500
+李子柒	li zi qi	2500
+樊登	fan deng	1200
+罗振宇	luo zhen yu	1500
+吴晓波	wu xiao bo	1500
+王传福	wang chuan fu	1500
+曾毓群	zeng yu qun	1500
+余承东	yu cheng dong	2000
+孟晚舟	meng wan zhou	2000
+宗庆后	zong qing hou	2000
+宗馥莉	zong fu li	1200
+梁文锋	liang wen feng	1500
+杨植麟	yang zhi lin	1000
+何小鹏	he xiao peng	1200
+李斌	li bin	1500
+李想	li xiang	1500
+王慧文	wang hui wen	800
+蔡浩宇	cai hao yu	800
+冯骥	feng ji	300
+郭帆	guo fan	1200
+黄仁勋	huang ren xun	2000
+马斯克	ma si ke	2500
+乔布斯	qiao bu si	2000
+比尔盖茨	bi er gai ci	2000
+巴菲特	ba fei te	1500
+扎克伯格	zha ke bo ge	1500
+贝索斯	bei suo si	1000
+
+# ---------------------------------------------------------------------------
+# 人名：演艺、音乐、导演与公众人物
+# ---------------------------------------------------------------------------
+刘德华	liu de hua	3500
+周杰伦	zhou jie lun	3500
+张学友	zhang xue you	3000
+郭富城	guo fu cheng	2500
+那英	na ying	2000
+邓紫棋	deng zi qi	2500
+薛之谦	xue zhi qian	2000
+李荣浩	li rong hao	1800
+毛不易	mao bu yi	1500
+谢娜	xie na	1800
+何炅	he jiong	1800
+汪涵	wang han	1200
+撒贝宁	sa bei ning	1800
+董卿	dong qing	300
+康辉	kang hui	1200
+白岩松	bai yan song	1200
+朱广权	zhu guang quan	800
+尼格买提	ni ge mai ti	800
+刘亦菲	liu yi fei	3000
+杨幂	yang mi	2500
+赵丽颖	zhao li ying	2500
+迪丽热巴	di li re ba	2500
+古力娜扎	gu li na zha	1200
+肖战	xiao zhan	2500
+王一博	wang yi bo	2500
+易烊千玺	yi yang qian xi	2500
+王俊凯	wang jun kai	2000
+王源	wang yuan	1500
+王鹤棣	wang he di	1000
+虞书欣	yu shu xin	1200
+赵露思	zhao lu si	1200
+白鹿	bai lu	1200
+杨紫	yang zi	1500
+孙俪	sun li	1800
+邓超	deng chao	2500
+沈腾	shen teng	3000
+马丽	ma li	1500
+贾玲	jia ling	2500
+张小斐	zhang xiao fei	1800
+黄渤	huang bo	1800
+徐峥	xu zheng	1800
+王宝强	wang bao qiang	1800
+胡歌	hu ge	1800
+霍建华	huo jian hua	1200
+彭于晏	peng yu yan	1500
+吴彦祖	wu yan zu	1200
+梁家辉	liang jia hui	1200
+张曼玉	zhang man yu	1800
+巩俐	gong li	1200
+章子怡	zhang zi yi	2500
+周迅	zhou xun	1500
+汤唯	tang wei	1200
+黄晓明	huang xiao ming	1800
+鹿晗	lu han	1500
+蔡徐坤	cai xu kun	1800
+李诞	li dan	1500
+徐志胜	xu zhi sheng	1000
+成龙	cheng long	2500
+李连杰	li lian jie	2000
+甄子丹	zhen zi dan	1800
+吴京	wu jing	750
+周星驰	zhou xing chi	2000
+周润发	zhou run fa	1800
+梁朝伟	liang chao wei	2000
+郭德纲	guo de gang	1800
+于谦	yu qian	1000
+岳云鹏	yue yun peng	1200
+张云雷	zhang yun lei	800
+宋小宝	song xiao bao	800
+赵本山	zhao ben shan	1500
+宋丹丹	song dan dan	1200
+葛优	ge you	1200
+周冬雨	zhou dong yu	1200
+马思纯	ma si chun	800
+张艺谋	zhang yi mou	2500
+陈凯歌	chen kai ge	1500
+冯小刚	feng xiao gang	1800
+王家卫	wang jia wei	1500
+宫崎骏	gong qi jun	1800
+新海诚	xin hai cheng	1000
+久石让	jiu shi rang	1000
+鸟山明	niao shan ming	1000
+尾田荣一郎	wei tian rong yi lang	800
+柯南	ke nan	1500
+皮卡丘	pi ka qiu	1500
+
+# ---------------------------------------------------------------------------
+# 人名：文学、历史、思想、艺术与科学
+# ---------------------------------------------------------------------------
+鲁迅	lu xun	3000
+老舍	lao she	2500
+巴金	ba jin	2000
+茅盾	mao dun	1200
+沈从文	shen cong wen	1800
+钱钟书	qian zhong shu	1800
+杨绛	yang jiang	1800
+张爱玲	zhang ai ling	1800
+金庸	jin yong	1000
+古龙	gu long	1200
+梁羽生	liang yu sheng	1200
+琼瑶	qiong yao	1200
+三毛	san mao	1200
+余华	yu hua	1000
+莫言	mo yan	1500
+刘慈欣	liu ci xin	2000
+韩寒	han han	1500
+郭敬明	guo jing ming	1200
+贾平凹	jia ping wa	1200
+陈忠实	chen zhong shi	1200
+路遥	lu yao	1200
+王小波	wang xiao bo	1200
+史铁生	shi tie sheng	1200
+季羡林	ji xian lin	1200
+冰心	bing xin	1200
+朱自清	zhu zi qing	1200
+徐志摩	xu zhi mo	1200
+林语堂	lin yu tang	1200
+梁实秋	liang shi qiu	1000
+余光中	yu guang zhong	1200
+汪曾祺	wang zeng qi	1000
+钱穆	qian mu	1200
+南怀瑾	nan huai jin	1000
+傅雷	fu lei	1200
+闻一多	wen yi duo	1800
+朱光潜	zhu guang qian	800
+瞿秋白	qu qiu bai	1200
+胡适	hu shi	2000
+郭沫若	guo mo ruo	1200
+徐悲鸿	xu bei hong	1200
+齐白石	qi bai shi	1500
+张大千	zhang da qian	1200
+梅兰芳	mei lan fang	1500
+聂耳	nie er	800
+冼星海	xian xing hai	800
+王阳明	wang yang ming	1200
+朱熹	zhu xi	1800
+韩愈	han yu	800
+柳宗元	liu zong yuan	1200
+欧阳修	ou yang xiu	1500
+王安石	wang an shi	1800
+苏东坡	su dong po	1200
+司马光	si ma guang	1200
+范仲淹	fan zhong yan	1500
+陆游	lu you	1800
+李商隐	li shang yin	1000
+杜牧	du mu	1000
+刘禹锡	liu yu xi	1000
+王勃	wang bo	1000
+贺知章	he zhi zhang	800
+王昌龄	wang chang ling	800
+李贺	li he	200
+柳永	liu yong	250
+温庭筠	wen ting yun	800
+李白	li bai	4000
+杜甫	du fu	4500
+白居易	bai ju yi	1200
+苏轼	su shi	1500
+辛弃疾	xin qi ji	1500
+李清照	li qing zhao	1200
+王维	wang wei	1900
+孟浩然	meng hao ran	1200
+陶渊明	tao yuan ming	1500
+曹操	cao cao	2000
+刘备	liu bei	1200
+孙权	sun quan	2800
+诸葛亮	zhu ge liang	1800
+关羽	guan yu	1200
+张飞	zhang fei	1000
+赵云	zhao yun	1000
+周瑜	zhou yu	800
+屈原	qu yuan	2500
+司马迁	si ma qian	1200
+孔子	kong zi	1800
+孟子	meng zi	1200
+墨子	mo zi	1000
+庄子	zhuang zi	1000
+韩非子	han fei zi	1000
+秦始皇	qin shi huang	1500
+汉武帝	han wu di	1200
+李世民	li shi min	1200
+武则天	wu ze tian	1200
+忽必烈	hu bi lie	1200
+雍正	yong zheng	1200
+华佗	hua tuo	1000
+扁鹊	bian que	1000
+李时珍	li shi zhen	1200
+张仲景	zhang zhong jing	1200
+王羲之	wang xi zhi	1200
+司马懿	si ma yi	1200
+蔡伦	cai lun	800
+毕昇	bi sheng	400
+鲁班	lu ban	1000
+张衡	zhang heng	1000
+祖冲之	zu chong zhi	1000
+詹天佑	zhan tian you	1000
+茅以升	mao yi sheng	800
+竺可桢	zhu ke zhen	800
+苏步青	su bu qing	800
+陈景润	chen jing run	800
+华罗庚	hua luo geng	800
+钱三强	qian san qiang	800
+邓稼先	deng jia xian	1500
+李政道	li zheng dao	1200
+杨振宁	yang zhen ning	1500
+屠呦呦	tu you you	2500
+袁隆平	yuan long ping	1800
+钱学森	qian xue sen	2000
+彭德怀	peng de huai	1200
+陈毅	chen yi	800
+朱德	zhu de	2000
+刘少奇	liu shao qi	1800
+张骞	zhang qian	600
+郑和	zheng he	1800
+玄奘	xuan zang	1000
+鉴真	jian zhen	200
+岳飞	yue fei	1000
+文天祥	wen tian xiang	1200
+戚继光	qi ji guang	1500
+郑成功	zheng cheng gong	1200
+林则徐	lin ze xu	1200
+曾国藩	zeng guo fan	1500
+左宗棠	zuo zong tang	1200
+梁启超	liang qi chao	2000
+谭嗣同	tan si tong	1200
+蔡元培	cai yuan pei	1200
+陈独秀	chen du xiu	2000
+贝多芬	bei duo fen	1500
+莫扎特	mo zha te	1500
+巴赫	ba he	1000
+肖邦	xiao bang	1200
+柴可夫斯基	chai ke fu si ji	1200
+达芬奇	da fen qi	1500
+梵高	fan gao	1200
+毕加索	bi jia suo	1200
+爱因斯坦	ai yin si tan	1800
+牛顿	niu dun	1500
+达尔文	da er wen	1200
+霍金	huo jin	1200
+居里夫人	ju li fu ren	1200
+伽利略	jia li lue	1000
+哥白尼	ge bai ni	800
+诺贝尔	nuo bei er	1200
+图灵	tu ling	1200
+冯诺依曼	feng nuo yi man	800
+香农	xiang nong	100
+
+# ---------------------------------------------------------------------------
+# 高校与机构
+# ---------------------------------------------------------------------------
+清华大学	qing hua da xue	3000
+北京大学	bei jing da xue	3000
+复旦大学	fu dan da xue	2500
+上海交通大学	shang hai jiao tong da xue	2500
+浙江大学	zhe jiang da xue	2500
+南京大学	nan jing da xue	2500
+中国科学技术大学	zhong guo ke xue ji shu da xue	2500
+哈尔滨工业大学	ha er bin gong ye da xue	1500
+西安交通大学	xi an jiao tong da xue	1500
+武汉大学	wu han da xue	2000
+华中科技大学	hua zhong ke ji da xue	1800
+中山大学	zhong shan da xue	1800
+四川大学	si chuan da xue	1500
+厦门大学	xia men da xue	1500
+同济大学	tong ji da xue	2000
+南开大学	nan kai da xue	1800
+天津大学	tian jin da xue	1500
+北京航空航天大学	bei jing hang kong hang tian da xue	1500
+北京理工大学	bei jing li gong da xue	1500
+中国人民大学	zhong guo ren min da xue	2500
+北京师范大学	bei jing shi fan da xue	2000
+华东师范大学	hua dong shi fan da xue	1500
+山东大学	shan dong da xue	1200
+吉林大学	ji lin da xue	1200
+东北大学	dong bei da xue	1200
+大连理工大学	da lian li gong da xue	1200
+湖南大学	hu nan da xue	1200
+中南大学	zhong nan da xue	1200
+华南理工大学	hua nan li gong da xue	1500
+电子科技大学	dian zi ke ji da xue	1500
+西北工业大学	xi bei gong ye da xue	1200
+重庆大学	chong qing da xue	1200
+兰州大学	lan zhou da xue	1200
+郑州大学	zheng zhou da xue	1200
+苏州大学	su zhou da xue	1200
+上海大学	shang hai da xue	1200
+暨南大学	ji nan da xue	1200
+深圳大学	shen zhen da xue	1200
+南方科技大学	nan fang ke ji da xue	1200
+西湖大学	xi hu da xue	1500
+香港大学	xiang gang da xue	2000
+香港中文大学	xiang gang zhong wen da xue	1800
+香港科技大学	xiang gang ke ji da xue	1500
+澳门大学	ao men da xue	1200
+台湾大学	tai wan da xue	1200
+中国科学院	zhong guo ke xue yuan	3000
+中国社会科学院	zhong guo she hui ke xue yuan	1500
+中国工程院	zhong guo gong cheng yuan	1500
+中国航天	zhong guo hang tian	2000
+国家统计局	guo jia tong ji ju	1200
+中国人民银行	zhong guo ren min yin hang	2500
+国家发改委	guo jia fa gai wei	1000
+外交部	wai jiao bu	1800
+教育部	jiao yu bu	1800
+工信部	gong xin bu	1200
+财政部	cai zheng bu	1200
+公安部	gong an bu	1200
+国家卫健委	guo jia wei jian wei	800
+海关总署	hai guan zong shu	800
+国家税务总局	guo jia shui wu zong ju	800
+
+# ---------------------------------------------------------------------------
+# 固定搭配与高频表达：书面连接、常用短语
+# ---------------------------------------------------------------------------
+值得注意的是	zhi de zhu yi de shi	1500
+更重要的是	geng zhong yao de shi	1200
+值得一提的是	zhi de yi ti de shi	1000
+需要注意的是	xu yao zhu yi de shi	1000
+总的来说	zong de lai shuo	800
+具体来说	ju ti lai shuo	800
+具体而言	ju ti er yan	600
+总体来看	zong ti lai kan	600
+踔厉奋发	chuo li fen fa	1500
+勇毅前行	yong yi qian xing	1500
+财源广进	cai yuan guang jin	1500
+阖家欢乐	he jia huan le	1000
+岁岁平安	sui sui ping an	1000
+早睡早起	zao shui zao qi	800
+按时吃饭	an shi chi fan	800
+多喝热水	duo he re shui	800
+注意休息	zhu yi xiu xi	800
+劳逸结合	lao yi jie he	800
+再接再厉	zai jie zai li	800
+谢谢大家	xie xie da jia	800
+废寝忘食	fei qin wang shi	1500
+一箭双雕	yi jian shuang diao	1200
+
+# ---------------------------------------------------------------------------
+# 固定搭配与高频表达：科技、职场与社会热词
+# ---------------------------------------------------------------------------
+深度学习	shen du xue xi	1200
+大语言模型	da yu yan mo xing	1200
+大模型	da mo xing	1500
+知识图谱	zhi shi tu pu	1200
+微服务	wei fu wu	1500
+私域流量	si yu liu liang	1000
+公域流量	gong yu liu liang	1000
+复购率	fu gou lv	1000
+商业智能	shang ye zhi neng	1000
+市值管理	shi zhi guan li	1000
+北向资金	bei xiang zi jin	1000
+碳达峰	tan da feng	1200
+碳中和	tan zhong he	1200
+新质生产力	xin zhi sheng chan li	1500
+智慧社会	zhi hui she hui	800
+数字乡村	shu zi xiang cun	1000
+低空经济	di kong jing ji	1000
+银发经济	yin fa jing ji	1000
+冰雪经济	bing xue jing ji	1000
+首发经济	shou fa jing ji	800
+具身智能	ju shen zhi neng	2000

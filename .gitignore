@@ -1,0 +1,13 @@
+.build/
+build/
+.DS_Store
+*.swp
+*.tmp
+*.out
+# Large downloaded corpus data (re-fetch with Tools/fetch_lm_corpus.py)
+vendor/lm-corpus/lccc/
+vendor/lm-corpus/leipzig/
+vendor/lm-corpus/tatoeba/
+vendor/lm-corpus/opencc/
+__pycache__/
+*.pyc

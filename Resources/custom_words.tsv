@@ -1,0 +1,95 @@
+# Hand-curated additions merged by Tools/build_dict.py (word<TAB>syllables<TAB>weight).
+# Common question phrases (so initials like nbn -> 能不能 work) and modern words that the
+# open dictionaries lack. Weights are modest on purpose: they must not displace established words.
+能不能	neng bu neng	300000
+是不是	shi bu shi	300000
+要不要	yao bu yao	200000
+有没有	you mei you	200000
+好不好	hao bu hao	150000
+会不会	hui bu hui	150000
+对不对	dui bu dui	150000
+行不行	xing bu xing	60000
+可不可以	ke bu ke yi	60000
+知不知道	zhi bu zhi dao	100000
+想不想	xiang bu xiang	15000
+喜不喜欢	xi bu xi huan	8000
+愿不愿意	yuan bu yuan yi	8000
+吃不吃	chi bu chi	1500
+去不去	qu bu qu	1500
+视频号	shi pin hao	600
+视频通话	shi pin tong hua	600
+微信支付	wei xin zhi fu	800
+快递柜	kuai di gui	500
+取件码	qu jian ma	400
+寄件	ji jian	500
+早八	zao ba	500
+瑞幸	rui xing	500
+喜茶	xi cha	500
+奈雪	nai xue	500
+蜜雪冰城	mi xue bing cheng	600
+老干妈	lao gan ma	600
+健康码	jian kang ma	600
+行程码	xing cheng ma	600
+借呗	jie bei	500
+外卖员	wai mai yuan	500
+充电桩	chong dian zhuang	500
+扫一扫	sao yi sao	800
+抢红包	qiang hong bao	600
+韧性	ren xing	1500
+具身智能	ju shen zhi neng	2000
+苏超	su chao	1500
+赛博对账	sai bo dui zhang	600
+数字游民	shu zi you min	1500
+活人感	huo ren gan	2500
+预制人	yu zhi ren	1500
+预制朋友圈	yu zhi peng you quan	500
+情绪价值	qing xu jia zhi	4000
+主理人	zhu li ren	2500
+邪修	xie xiu	2000
+村咖	cun ka	1200
+来财	lai cai	1500
+浪浪山小妖怪	lang lang shan xiao yao guai	500
+高雅人士	gao ya ren shi	1500
+拼好饭	pin hao fan	800
+如何呢又能怎	ru he ne you neng zen	6000
+敬自己一杯	jing zi ji yi bei	600
+助我破鼎	zhu wo po ding	400
+鸡排主理人	ji pai zhu li ren	400
+包搭子	bao da zi	1200
+爱你老己	ai ni lao ji	1200
+馕言文	nang yan wen	400
+从从容容	cong cong rong rong	1200
+连滚带爬	lian gun dai pa	1200
+游刃有余	you ren you yu	1500
+高能量的一天	gao neng liang de yi tian	500
+丝瓜汤文学	si gua tang wen xue	400
+最棒的小羊	zui bang de xiao yang	500
+摆烂	bai lan	1500
+松弛感	song chi gan	2500
+显眼包	xian yan bao	2500
+搭子	da zi	2000
+班味	ban wei	6000
+硬控	ying kong	2500
+破防	po fang	2500
+社死	she si	2000
+红温	hong wen	2000
+偷感	tou gan	2000
+电子榨菜	dian zi zha cai	1800
+电子布洛芬	dian zi bu luo fen	500
+尊嘟假嘟	zun du jia du	30000
+那咋了	na za le	6000
+搞抽象	gao chou xiang	2500
+脑腐	nao fu	1500
+窝囊废	wo nang fei	1500
+小趴菜	xiao pa cai	1500
+泼天富贵	po tian fu gui	1500
+凡尔赛	fan er sai	2000
+上岸	shang an	5000
+牛马	niu ma	2000
+打螺丝	da luo si	1500
+搬砖	ban zhuan	2000
+舔狗	tian gou	2000
+恋爱脑	lian ai nao	2000
+回答我	hui da wo	1200
+深度求索	shen du qiu suo	600
+魔丸	mo wan	400

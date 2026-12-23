@@ -1,0 +1,25 @@
+# Collocation, grammar-particle and everyday-composition evaluation cases.
+# Written separately from sentence_cases.tsv / long_cases.tsv / holdout_cases.tsv.
+# Columns: pinyin<TAB>expected_sentence<TAB>tag
+tahezuodefeichangchuse	他合作得非常出色	grammar
+xiaominggaoxingdexiaole	小明高兴地笑了	grammar
+laoshinaixindegaosuwomen	老师耐心地告诉我们	grammar
+dajiadourenzhendexuexi	大家都认真地学习	grammar
+tamenyijiajingjingdezuozainali	他们一家静静地坐在那里	grammar
+qingnibazhegexiaoxixiangxidejiluhao	请你把这个消息详细地记录好	grammar
+zhegeyaochifanhouzaichi	这个药吃饭后再吃	collocation
+tashiyigefeichangyoujingyandejingli	他是一个非常有经验的经理	collocation
+wogaosunizhegehaoxiaoxi	我告诉你这个好消息	collocation
+womenhaishixianquchifanba	我们还是先去吃饭吧	collocation
+zhegewentiwomenxialaizaitaolun	这个问题我们下来再讨论	collocation
+wozuotianwanshangchilejiaozi	我昨天晚上吃了饺子	collocation
+jintianwanshangwoxiangzaodianxiuxi	今天晚上我想早点休息	collocation
+qingnitongzhidajiamingtianbadiankaihui	请你通知大家明天八点开会	collocation
+zheshiwozuixihuandedifang	这是我最喜欢的地方	collocation
+womenyiqiqukandianyingba	我们一起去看电影吧	collocation
+qingnibashuifangzaizhuozishang	请你把水放在桌子上	collocation
+qingnibangwozhaoyixiaqianbao	请你帮我找一下钱包	collocation
+mingtianwanshangwoyaoqujiaban	明天晚上我要去加班	collocation
+zhejiacantingdehuoguofeichanghaochi	这家餐厅的火锅非常好吃	collocation
+womengongsixinlaileyigejingli	我们公司新来了一个经理	collocation
+tamenyaoqiuwomenanshiwanchengrenwu	他们要求我们按时完成任务	collocation
