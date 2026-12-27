@@ -5,11 +5,54 @@ import os
 
 private let windDebugLogger = Logger(subsystem: "local.pinyininput.Wind", category: "debug")
 
+/// Performs only dictionary decoding off the main thread. Its dictionary is private to this
+/// serial queue because PinyinDictionary owns a mutable, unguarded sentence-path cache.
+private enum DeferredTypoRepairWorker {
+    private static let queue = DispatchQueue(label: "local.pinyininput.Wind.deferred-typo", qos: .userInitiated)
+    private static let tokenLock = NSLock()
+    private static var latestGeneration: [UUID: Int] = [:]
+    private static var dictionary: PinyinDictionary?
+
+    static func invalidate(owner: UUID, generation: Int) {
+        tokenLock.lock()
+        latestGeneration[owner] = generation
+        tokenLock.unlock()
+    }
+
+    static func cancel(owner: UUID) {
+        tokenLock.lock()
+        latestGeneration.removeValue(forKey: owner)
+        tokenLock.unlock()
+    }
+
+    static func repair(owner: UUID, generation: Int, raw: String, dictionaryURL: URL, typoBonuses: [String: Double],
+                       completion: @escaping ([Candidate]) -> Void) {
+        invalidate(owner: owner, generation: generation)
+        queue.async {
+            tokenLock.lock()
+            let isCurrent = latestGeneration[owner] == generation
+            tokenLock.unlock()
+            guard isCurrent else { return }
+            if dictionary == nil {
+                dictionary = try? PinyinDictionary(contentsOf: dictionaryURL)
+            }
+            let candidates = dictionary?.deferredTypoRepairCandidates(for: raw, typoBonuses: typoBonuses) ?? []
+            DispatchQueue.main.async {
+                tokenLock.lock()
+                let isCurrent = latestGeneration[owner] == generation
+                tokenLock.unlock()
+                if isCurrent { completion(candidates) }
+            }
+        }
+    }
+}
+
 /// One instance per text client (created by IMKServer). Owns the composition engine for that client.
 final class InputController: IMKInputController {
     private let engine = InputEngine(dictionary: Shared.dictionary, userModel: Shared.userModel)
     private var punctuation = PunctuationConverter()
     private var typoRepairGeneration = 0
+    private let typoRepairOwner = UUID()
     /// Ignore IMKCandidates selection callbacks caused by our own programmatic panel sync.
     private var isSyncingCandidates = false
 
@@ -25,6 +68,7 @@ final class InputController: IMKInputController {
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown else { return false }
+        invalidateDeferredTypoRepair()
 
         debugLog("keyDown keyCode=\(event.keyCode) chars=[\(event.characters ?? "nil")] ignor=[\(event.charactersIgnoringModifiers ?? "nil")] flags=\(event.modifierFlags.rawValue) client=\(textInput(from: sender)?.bundleIdentifier() ?? "?") composing=\(engine.isComposing)")
 
@@ -72,9 +116,9 @@ final class InputController: IMKInputController {
         case .consumed:
             syncUI(client: sender)
             if engine.hasPendingTypoRepair {
-                scheduleDeferredTypoRepair(client: sender)
+                scheduleDeferredTypoRepair()
             } else {
-                typoRepairGeneration += 1
+                invalidateDeferredTypoRepair()
             }
             return true
         case .commit(let word):
@@ -161,16 +205,36 @@ final class InputController: IMKInputController {
 
     /// Long compositions defer typo repair to keep each keystroke fast. If the user pauses while
     /// still composing, run the full repair query once and refresh the candidate panel.
-    private func scheduleDeferredTypoRepair(client sender: Any!) {
+    private func scheduleDeferredTypoRepair() {
         typoRepairGeneration += 1
         let generation = typoRepairGeneration
+        let raw = engine.raw
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self, self.typoRepairGeneration == generation,
-                  self.engine.isComposing, self.engine.hasPendingTypoRepair else { return }
-            if self.engine.applyDeferredTypoRepair() {
-                self.syncUI(client: sender)
+                  self.engine.isComposing, self.engine.hasPendingTypoRepair,
+                  self.engine.raw == raw,
+                  let url = Bundle.main.url(forResource: "dict", withExtension: "bin") else { return }
+            let typoBonuses = Shared.userModel.typoBonusSnapshot()
+            DeferredTypoRepairWorker.repair(owner: self.typoRepairOwner, generation: generation,
+                                             raw: raw, dictionaryURL: url, typoBonuses: typoBonuses) { [weak self] repaired in
+                guard let self, self.typoRepairGeneration == generation,
+                      self.engine.isComposing, self.engine.hasPendingTypoRepair,
+                      self.engine.raw == raw else { return }
+                if self.engine.applyDeferredTypoRepairCandidates(repaired, for: raw) {
+                    self.syncUI(client: self.client())
+                }
             }
         }
+    }
+
+    private func invalidateDeferredTypoRepair() {
+        typoRepairGeneration += 1
+        DeferredTypoRepairWorker.invalidate(owner: typoRepairOwner, generation: typoRepairGeneration)
+    }
+
+    private func cancelDeferredTypoRepair() {
+        typoRepairGeneration += 1
+        DeferredTypoRepairWorker.cancel(owner: typoRepairOwner)
     }
 
     /// Mirrors the engine state into the client's marked text and the candidate panel.
@@ -223,6 +287,7 @@ final class InputController: IMKInputController {
     /// Inserts a finished word into the client and tears down the composition UI.
     /// The engine has already reset itself and recorded the word in the user model.
     private func commitWord(_ word: String, to sender: Any!) {
+        invalidateDeferredTypoRepair()
         Shared.hasUnsavedSelections = true
         hideCandidates()
         guard let textInput = textInput(from: sender) else { return }
@@ -308,6 +373,7 @@ final class InputController: IMKInputController {
     // MARK: - Session lifecycle
 
     override func activateServer(_ sender: Any!) {
+        invalidateDeferredTypoRepair()
         super.activateServer(sender)
         debugLog("activateServer client=\(textInput(from: sender)?.bundleIdentifier() ?? "?")")
         engine.reset()
@@ -316,6 +382,7 @@ final class InputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        cancelDeferredTypoRepair()
         let input = textInput(from: sender)
         // Make sure the client is not left showing marked text for a composition we are dropping.
         if engine.isComposing || (input?.markedRange().location ?? NSNotFound) != NSNotFound {
@@ -329,6 +396,7 @@ final class InputController: IMKInputController {
     }
 
     override func inputControllerWillClose() {
+        cancelDeferredTypoRepair()
         engine.reset()
         hideCandidates()
         Shared.flushIfNeeded()
@@ -337,6 +405,7 @@ final class InputController: IMKInputController {
 
     /// The client asks us to end composition (e.g. the user clicked somewhere else in the text).
     override func commitComposition(_ sender: Any!) {
+        invalidateDeferredTypoRepair()
         guard engine.isComposing else {
             hideCandidates()
             return
@@ -356,6 +425,7 @@ final class InputController: IMKInputController {
 
     /// IMK tells us that any visible UI should be closed.
     override func hidePalettes() {
+        invalidateDeferredTypoRepair()
         super.hidePalettes()
         hideCandidates()
     }

@@ -1,6 +1,10 @@
 # Hand-curated additions merged by Tools/build_dict.py (word<TAB>syllables<TAB>weight).
 # Common question phrases (so initials like nbn -> 能不能 work) and modern words that the
 # open dictionaries lack. Weights are modest on purpose: they must not displace established words.
+季康辉	ji kang hui	300000
+胡春英	hu chun ying	300000
+季腾飞	ji teng fei	300000
+我艹	wo cao	300000
 能不能	neng bu neng	300000
 是不是	shi bu shi	300000
 要不要	yao bu yao	200000
@@ -93,3 +97,31 @@
 回答我	hui da wo	1200
 深度求索	shen du qiu suo	600
 魔丸	mo wan	400
+滑铲	hua chan	300000
+已知	yi zhi	300000
+旷了	kuang le	300000
+
+# 2025-2026 年度热词（来自公开年度语言盘点；只收录可复用的完整词组）
+夯爆了	hang bao le	1800
+不烧心	bu shao xin	1800
+手搓经济	shou cuo jing ji	4000
+数字员工	shu zi yuan gong	1800
+新大众文艺	xin da zhong wen yi	1400
+中国人能飞	zhong guo ren neng fei	1400
+一人公司	yi ren gong si	1600
+智能经济新形态	zhi neng jing ji xin xing tai	1400
+奥德赛时期	ao de sai shi qi	1600
+中国购物开箱	zhong guo gou wu kai xiang	1400
+超级周末	chao ji zhou mo	1400
+算电协同	suan dian xie tong	1400
+智能向善	zhi neng xiang shan	1400
+健康中国	jian kang zhong guo	1400
+幸福者退让	xing fu zhe tui rang	1600
+大结果	da jie guo	1600
+不吃压力	bu chi ya li	1400
+纯过日子	chun guo ri zi	1400
+主体性	zhu ti xing	1400
+前额叶友好	qian e ye you hao	1400
+已读乱回	yi du luan hui	1600
+养龙虾	yang long xia	1400
+青梅牛马	qing mei niu ma	1200

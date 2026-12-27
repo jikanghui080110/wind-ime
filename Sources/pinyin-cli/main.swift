@@ -4,6 +4,30 @@ import PinyinCore
 import Darwin
 #endif
 
+final class DeferredBenchTokenState {
+    private let lock = NSLock()
+    private var latest = 0
+    private var skippedCount = 0
+
+    func setLatest(_ token: Int) {
+        lock.lock(); latest = token; lock.unlock()
+    }
+
+    func isCurrent(_ token: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return latest == token
+    }
+
+    func recordSkipped() {
+        lock.lock(); skippedCount += 1; lock.unlock()
+    }
+
+    var skipped: Int {
+        lock.lock(); defer { lock.unlock() }
+        return skippedCount
+    }
+}
+
 // pinyin-cli: terminal harness for the PinyinCore engine.
 //   pinyin-cli --selftest [--dict path]
 //   pinyin-cli --keystroke-bench <cases.tsv> ...   (per-keystroke latency distribution)
@@ -19,9 +43,12 @@ var selftest = false
 var showScores = false
 var queries: [String] = []
 var keystrokeBenchFiles: [String] = []
+var deferredRepairBenchFiles: [String] = []
+var cacheAuditPath: String?
 var queryContext: String?
 var contextEvalPath: String?
 var featureEvalPath: String?
+var recallEvalPath: String?
 var featureOutPath: String?
 var pairEvalPath: String?
 var passageEvalPath: String?
@@ -55,6 +82,13 @@ while i < args.count {
         i += 1
         guard i < args.count else { fail("--context needs the text before the cursor") }
         queryContext = args[i]
+    case "--deferred-repair-bench":
+        i += 1
+        while i < args.count, !args[i].hasPrefix("--") {
+            deferredRepairBenchFiles.append(args[i])
+            i += 1
+        }
+        guard !deferredRepairBenchFiles.isEmpty else { fail("--deferred-repair-bench needs at least one cases TSV path") }
     case "--context-eval":
         i += 1
         guard i < args.count else { fail("--context-eval needs a TSV path") }
@@ -63,6 +97,14 @@ while i < args.count {
         i += 1
         guard i < args.count else { fail("--feature-eval needs a TSV path") }
         featureEvalPath = args[i]
+    case "--recall-eval":
+        i += 1
+        guard i < args.count else { fail("--recall-eval needs a TSV path") }
+        recallEvalPath = args[i]
+    case "--cache-audit":
+        i += 1
+        guard i < args.count else { fail("--cache-audit needs a TSV path") }
+        cacheAuditPath = args[i]
     case "--feature-out":
         i += 1
         guard i < args.count else { fail("--feature-out needs an output path") }
@@ -88,7 +130,7 @@ while i < args.count {
         guard i < args.count else { fail("--import-user needs a path") }
         importUserPath = args[i]
     default:
-        fail("usage: pinyin-cli [--selftest] [--dict path] | --query <pinyin> ... [--context text] | --keystroke-bench <cases.tsv> ... | --context-eval <tsv> | --feature-eval <tsv> --feature-out <tsv> | --pair-eval <tsv> | --passage-eval <tsv> | --export-user path | --import-user path")
+        fail("usage: pinyin-cli [--selftest] [--dict path] | --query <pinyin> ... [--context text] | --recall-eval <tsv> | --cache-audit <tsv> | --keystroke-bench <cases.tsv> ... | --context-eval <tsv> | --feature-eval <tsv> --feature-out <tsv> | --pair-eval <tsv> | --passage-eval <tsv> | --export-user path | --import-user path")
     }
     i += 1
 }
@@ -123,6 +165,59 @@ do {
     dictionary = try PinyinDictionary(contentsOf: URL(fileURLWithPath: dictPath))
 } catch {
     fail("cannot load dictionary at \(dictPath): \(error)\n(build it with Tools/build_dict.py)")
+}
+
+// Keep the sealed holdout on its dedicated aggregate evaluation entry point.
+func rejectSealedDiagnostics(_ path: String) {
+    let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().pathComponents
+    for i in resolved.indices.dropLast() where resolved[i] == "Tests" && resolved[i + 1] == "sealed" {
+        fail("use Tools/eval_sealed.py for the sealed holdout")
+    }
+}
+
+// Recall diagnostics report aggregate counts, never individual hits or misses.
+if let recallEvalPath {
+    rejectSealedDiagnostics(recallEvalPath)
+    guard let content = try? String(contentsOfFile: recallEvalPath, encoding: .utf8) else {
+        fail("cannot read recall cases")
+    }
+    var counts = ["rows": 0, "exact_lexicon": 0, "exact_admitted": 0,
+                  "decoder": 0, "pool": 0, "top1": 0, "top3": 0, "top5": 0, "visible": 0]
+    var generated = 0
+    for line in content.split(whereSeparator: \.isNewline) {
+        if line.trimmingCharacters(in: .whitespaces).isEmpty || line.hasPrefix("#") { continue }
+        let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard columns.count >= 2, !columns[0].isEmpty, !columns[1].isEmpty else {
+            fail("malformed recall cases row")
+        }
+        let target = columns[1]
+        let coverage = dictionary.exactSentenceCoverage(columns[0], target: target)
+        counts["rows", default: 0] += 1
+        if coverage.lexicon { counts["exact_lexicon", default: 0] += 1 }
+        if coverage.admitted { counts["exact_admitted", default: 0] += 1 }
+        var recalled = Set<String>()
+        dictionary.sentenceRecallSink = { stage, candidates in
+            if candidates.contains(target) { recalled.insert(stage) }
+            if stage == "pool" { generated += candidates.count }
+        }
+        let candidates = dictionary.query(columns[0])
+        dictionary.sentenceRecallSink = nil
+        for stage in recalled { counts[stage, default: 0] += 1 }
+        if let rank = candidates.firstIndex(where: { $0.word == target }) {
+            counts["visible", default: 0] += 1
+            for k in [1, 3, 5] where rank < k { counts["top\(k)", default: 0] += 1 }
+        }
+    }
+    guard counts["rows", default: 0] > 0 else { fail("no recall cases") }
+    let output: [String: Any] = ["aggregate_only": true, "counts": counts,
+                               "generated_candidates": generated,
+                               "coverage_scope": "exact full-pinyin edges, without fuzzy/typo/initials"]
+    guard let data = try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys]) else {
+        fail("cannot encode recall summary")
+    }
+    FileHandle.standardOutput.write(data)
+    print("")
+    exit(0)
 }
 
 // Feature export for training the learned sentence reranker. The cases TSV has the same
@@ -332,6 +427,10 @@ func runSelfTest() -> Never {
     check(dictionary.query("nihhao").first?.word == "你好", "typo doubled key: nihhao -> 你好")
     check(dictionary.query("zhonggguo").first?.word == "中国", "typo doubled key: zhonggguo -> 中国")
     check(dictionary.query("jintiantianqqi").first?.word == "今天天气", "typo extra key in a short phrase: jintiantianqqi -> 今天天气")
+    check(dictionary.query("woyaochfan").first?.word == "我要吃饭",
+          "typo missing key: woyaochfan -> 我要吃饭")
+    check(dictionary.query("wojintianqushngban").first?.word == "我今天去上班",
+          "typo missing key in sentence: wojintianqushngban -> 我今天去上班")
     check(dictionary.query("nbn").first?.word == "能不能", "initials: nbn -> 能不能 first")
     check(dictionary.query("sbs").first?.word == "是不是", "initials: sbs -> 是不是 first")
     check(dictionary.query("yby").first?.word == "要不要", "initials: yby -> 要不要 first")
@@ -340,6 +439,8 @@ func runSelfTest() -> Never {
     check(dictionary.query("jidechifan").first?.word == "记得吃饭", "typo repair leaves jidechifan -> 记得吃饭")
     check(dictionary.query("jintiantq").first?.word == "今天天气", "typo repair leaves mixed input jintiantq -> 今天天气")
     check(dictionary.query("nih").first?.word == "你好" && dictionary.query("nih").first?.isSentence != true, "half-typed nih still offers 你好 without typo noise")
+    check(dictionary.query("woyaoch").first?.word != "我要吃饭",
+          "typo missing key does not complete an unfinished prefix")
     check(dictionary.query("woyaochifan").first?.word == "我要吃饭", "correct input unaffected by typo repair")
 
     print("== candidate ranking: prefix completion and type priority ==")
@@ -386,6 +487,17 @@ func runSelfTest() -> Never {
     check(ctxEngine.candidates.first?.word == "与", "context: punctuation before the cursor breaks context")
     _ = ctxEngine.handle(.escape)
 
+    ctxEngine.updateContext(before: "明")
+    _ = keys("li", ctxEngine)
+    let contiguousCandidates = ctxEngine.candidates
+    for separated in ["小，明", "小A明", "小 明"] {
+        ctxEngine.reset()
+        ctxEngine.updateContext(before: separated)
+        _ = keys("li", ctxEngine)
+        check(ctxEngine.candidates == contiguousCandidates,
+              "context: only adjacent characters count after a separator (\(separated))")
+    }
+
     print("== context, fuzzy pinyin, initials and long sentences ==")
     check(dictionary.languageModel != nil, "character bigram language model is loaded")
     check(dictionary.trigramModel != nil && (dictionary.trigramModel?.trigramCount ?? 0) > 10000,
@@ -395,6 +507,21 @@ func runSelfTest() -> Never {
           "grammar: 认真地学习 (manner adverb + verb takes 地)")
     check(dictionary.query("zhejianshinizuodezhenbucuo").first?.word == "这件事你做得真不错",
           "grammar: 做得真不错 (verb + degree complement takes 得)")
+    check(dictionary.query("tajidongdexiaoleqilai").first?.word.hasSuffix("激动得笑了起来") == true,
+          "grammar: emotional reaction takes 得 before 笑了起来")
+    check(dictionary.query("tashangxindekuleqilai").first?.word.hasSuffix("伤心得哭了起来") == true,
+          "grammar: emotional reaction takes 得 before 哭了起来")
+    let mannerReactionCandidates = dictionary.query("taqingqingdetiaoleqilai")
+    check(mannerReactionCandidates.first?.word.hasSuffix("轻轻地跳了起来") == true,
+          "grammar: manner modifier keeps 地 before 跳了起来")
+    let emotionalReactionCandidates = dictionary.query("takaixindetiaoleqilai")
+    check(emotionalReactionCandidates.first?.word.hasSuffix("开心得跳了起来") == true
+          && emotionalReactionCandidates.prefix(5).contains { $0.word.hasSuffix("开心地跳了起来") },
+          "grammar: emotional result leads while the manner reading remains selectable")
+    let reactionEngine = InputEngine(dictionary: dictionary)
+    let reactionCommits = keys("takaixindetiaoleqilai ", reactionEngine)
+    check(reactionCommits == ["他开心得跳了起来"],
+          "grammar: typed emotional result commits the expected sentence with Space")
     check(dictionary.posLexicon != nil && (dictionary.posLexicon?.wordCount ?? 0) > 10000,
           "word POS lexicon is loaded")
     check(dictionary.query("womenbajihuazaiquerenyixia").first?.word == "我们把计划再确认一下",
@@ -649,6 +776,57 @@ func runSelfTest() -> Never {
     let learnURL = learnDir.appendingPathComponent("user.json")
     let learnModel = UserModel(url: learnURL, saveDelay: 0.05)
     let learnEngine = InputEngine(dictionary: dictionary, userModel: learnModel)
+    // An ambiguous spelling must leave both readings available and respect
+    // the user's explicit selection across composition sessions.
+    do {
+        let personal = InputEngine(dictionary: dictionary, userModel: learnModel)
+        _ = keys("tahenshengqi", personal)
+        let page = personal.pageCandidates.map(\.word)
+        check(page.contains("他很生气") && page.contains("她很生气"), "pronouns: both readings on first page")
+        if let index = page.firstIndex(of: "她很生气") {
+            check(personal.handle(.digit(index + 1)) == .commit("她很生气"), "pronouns: numeric selection commits the displayed phrase")
+            personal.endSession()
+            _ = keys("tahenshengqi", personal)
+            check(personal.candidates.first?.word == "她很生气", "pronouns: personal selection outranks the default")
+            _ = personal.handle(.escape)
+        }
+    }
+    // Exercise the public typing path with a synthetic user profile.
+    do {
+        let prefix = "lanjinggongf"
+        let full = "lanjinggongfang"
+        let phrase = "蓝鲸工坊"
+        let probe = InputEngine(dictionary: dictionary, userModel: learnModel)
+        func typeFresh(_ spelling: String) -> [String] {
+            probe.reset()
+            _ = keys(spelling, probe)
+            return probe.pageCandidates.map(\.word)
+        }
+        let first = Array(typeFresh(prefix).prefix(8))
+        check(!first.isEmpty, "completion: nonempty prefix baseline")
+        learnModel.recordPhrase(pinyin: full, text: phrase)
+        check(!typeFresh(prefix).contains(phrase), "completion: ignore one-off joins")
+        learnModel.recordPhrase(pinyin: full, text: phrase)
+        check(!typeFresh("lanjing").contains(phrase) && !typeFresh("lan'jinggongf").contains(phrase),
+              "completion: distant and explicitly separated inputs excluded")
+        let page = typeFresh(prefix)
+        check(Array(page.prefix(first.count)) == first, "completion: preserve leading shortcuts")
+        check(page.last == phrase && probe.candidates.filter { $0.word == phrase }.count == 1 && probe.candidates.count <= 120,
+              "completion: repeat creates one bounded first-page suggestion")
+        _ = probe.handle(.letter("a"))
+        _ = probe.handle(.backspace)
+        check(probe.pageCandidates.map(\.word) == page, "completion: backspace restores the same page")
+        _ = probe.applyDeferredTypoRepair()
+        let index = probe.pageCandidates.firstIndex { $0.word == phrase }
+        check(index != nil, "completion: survives deferred repair")
+        if let index {
+            check(probe.handle(.digit(index + 1)) == .commit(phrase), "completion: numeric choice commits the complete phrase")
+        }
+        probe.endSession()
+        _ = typeFresh(full)
+        check(probe.candidates.filter { $0.word == phrase }.count == 1, "completion: exact spelling has no duplicates")
+        _ = probe.handle(.escape)
+    }
     _ = keys("gaole", learnEngine)
     check(learnEngine.candidates.first?.word == "高了", "before learning: gaole leads with 高了")
     let gaoLeIndex = learnEngine.candidates.prefix(InputEngine.pageSize).firstIndex { $0.word == "搞了" }
@@ -846,6 +1024,13 @@ func runSelfTest() -> Never {
     check(ctxLiRank < plainLiRank,
           "context choice: 小明 + li ranks 丽 higher than baseline (\(ctxLiRank) vs \(plainLiRank))")
     _ = ctxMemEngine.handle(.escape)
+    blockCtxEngine.updateContext(before: "小，明")
+    ctxMemEngine.updateContext(before: "小，明")
+    _ = keys("li", blockCtxEngine)
+    _ = keys("li", ctxMemEngine)
+    check(ctxMemEngine.candidates == blockCtxEngine.candidates,
+          "context choice: 小，明 cannot borrow the personal preference for 小明")
+    _ = ctxMemEngine.handle(.escape)
     ctxMemEngine.updateContext(before: "大王")
     _ = keys("li", ctxMemEngine)
     let otherCtxLiRank = ctxMemEngine.candidates.firstIndex { $0.word == "丽" } ?? Int.max
@@ -1018,6 +1203,73 @@ func runSelfTest() -> Never {
     check(longTypoEngine2.handle(.space) == .commit(longCleanText ?? ""),
           "typo repair: Space performs the deferred long-sentence repair before committing")
     _ = longTypoEngine2.handle(.escape)
+    let missingKeyEngine = InputEngine(dictionary: dictionary)
+    _ = keys("woyaochfan", missingKeyEngine)
+    _ = missingKeyEngine.applyDeferredTypoRepair()
+    check(missingKeyEngine.candidates.first?.word == "我要吃饭",
+          "engine repairs a missing key before commit")
+    check(missingKeyEngine.candidates.first?.typoVariant == "woyaochifan",
+          "missing-key repair keeps the corrected spelling")
+    check(missingKeyEngine.handle(.space) == .commit("我要吃饭"),
+          "Space commits a missing-key repair")
+    let staleRepairEngine = InputEngine(dictionary: dictionary)
+    _ = keys("woyaochfan", staleRepairEngine)
+    let staleRaw = staleRepairEngine.raw
+    _ = staleRepairEngine.handle(.letter("x"))
+    let staleCandidates = dictionary.deferredTypoRepairCandidates(for: staleRaw)
+    check(!staleRepairEngine.applyDeferredTypoRepairCandidates(staleCandidates, for: staleRaw)
+              && staleRepairEngine.hasPendingTypoRepair,
+          "deferred typo repair: stale result is rejected after input changes")
+    let currentRaw = staleRepairEngine.raw
+    let currentCandidates = dictionary.deferredTypoRepairCandidates(for: currentRaw)
+    _ = staleRepairEngine.applyDeferredTypoRepairCandidates(currentCandidates, for: currentRaw)
+    check(staleRepairEngine.hasPendingTypoRepair,
+          "deferred typo repair: empty result preserves synchronous commit fallback")
+    let asyncRepairEngine = InputEngine(dictionary: dictionary)
+    _ = keys(longTypo, asyncRepairEngine)
+    let asyncRaw = asyncRepairEngine.raw
+    let asyncOriginalTop = asyncRepairEngine.candidates.first?.word
+    let asyncRepairCandidates = dictionary.deferredTypoRepairCandidates(for: asyncRaw)
+    let repairedExpected = asyncRepairCandidates.first { $0.word == longCleanText }
+    check(repairedExpected != nil, "deferred typo repair: worker returns the long corrected sentence")
+    _ = asyncRepairEngine.applyDeferredTypoRepairCandidates(asyncRepairCandidates, for: asyncRaw)
+    let repairedIndex = asyncRepairEngine.candidates.firstIndex { $0.word == longCleanText }
+    check(repairedIndex != nil && repairedIndex! < InputEngine.pageSize,
+          "deferred typo repair: corrected sentence is visible on first page")
+    check(asyncRepairEngine.candidates.first?.word == asyncOriginalTop,
+          "deferred typo repair: original personalized top remains first")
+    let repairedPageIndex = (repairedIndex ?? 0) % InputEngine.pageSize
+    check(asyncRepairEngine.handle(.digit(repairedPageIndex + 1)) == .commit(longCleanText ?? ""),
+          "deferred typo repair: numeric selection commits the visible correction")
+
+    let navRepairEngine = InputEngine(dictionary: dictionary)
+    _ = keys(longTypo, navRepairEngine)
+    _ = navRepairEngine.applyDeferredTypoRepairCandidates(
+        dictionary.deferredTypoRepairCandidates(for: navRepairEngine.raw), for: navRepairEngine.raw)
+    let navTarget = navRepairEngine.candidates.firstIndex { $0.word == longCleanText } ?? 0
+    for _ in 0..<navTarget { _ = navRepairEngine.handle(.moveRight) }
+    check(navRepairEngine.highlightedWord == longCleanText,
+          "deferred typo repair: keyboard navigation reaches the visible correction")
+    check(navRepairEngine.handle(.space) == .commit(longCleanText ?? ""),
+          "deferred typo repair: keyboard navigation commits the correction")
+
+    let asyncLearnModel = UserModel()
+    asyncLearnModel.recordTypo(rawLetters: "nibao", variant: "nihao")
+    let typoCountBeforeAsyncPick = asyncLearnModel.typoCount(from: "b", to: "h")
+    let bonusSnapshot = asyncLearnModel.typoBonusSnapshot()
+    let bonusRepairCandidates = dictionary.deferredTypoRepairCandidates(for: "nibao", typoBonuses: bonusSnapshot)
+    check((bonusSnapshot["bh"] ?? 0) > 0 && bonusRepairCandidates.contains { $0.word == "你好" },
+          "deferred typo repair: immutable user bonus snapshot reaches worker query")
+    let learnedRepairEngine = InputEngine(dictionary: dictionary, userModel: asyncLearnModel)
+    _ = keys("nibao", learnedRepairEngine)
+    let learnedExpected = dictionary.deferredTypoRepairCandidates(
+        for: learnedRepairEngine.raw, typoBonuses: asyncLearnModel.typoBonusSnapshot())
+    _ = learnedRepairEngine.applyDeferredTypoRepairCandidates(learnedExpected, for: learnedRepairEngine.raw)
+    let learnedIndex = learnedRepairEngine.candidates.firstIndex { $0.word == "你好" } ?? 0
+    check(learnedRepairEngine.handle(.digit(learnedIndex + 1)) == .commit("你好"),
+          "deferred typo repair: learned correction remains selectable and teachable")
+    check(asyncLearnModel.typoCount(from: "b", to: "h") == typoCountBeforeAsyncPick + 1,
+          "deferred typo repair: selected correction records typo learning")
 
     print("== incremental decode cache consistency ==")
     let cachedLong = InputEngine(dictionary: dictionary)
@@ -1131,8 +1383,10 @@ func keystrokeBucket(_ prefixLength: Int) -> String {
     switch prefixLength {
     case 1: return "1"
     case 2...4: return "2-4"
-    case 5...9: return "5-9"
-    case 10...19: return "10-19"
+    case 5...8: return "5-8"
+    case 9: return "9"
+    case 10: return "10"
+    case 11...19: return "11-19"
     case 20...29: return "20-29"
     default: return "30+"
     }
@@ -1162,9 +1416,59 @@ func loadKeystrokeQueries(path: String) -> [String] {
     return result
 }
 
+if let cacheAuditPath {
+    rejectSealedDiagnostics(cacheAuditPath)
+    let cases = loadKeystrokeQueries(path: cacheAuditPath)
+    guard let coldDictionary = try? PinyinDictionary(contentsOf: URL(fileURLWithPath: dictPath)) else {
+        fail("cannot load comparison dictionary")
+    }
+    let warm = InputEngine(dictionary: dictionary)
+    let cold = InputEngine(dictionary: coldDictionary)
+    let traceCacheDifferences = ProcessInfo.processInfo.environment["PINYIN_CACHE_AUDIT_TRACE"] == "1"
+    var checks = 0, topDifferences = 0, orderDifferences = 0, candidateDifferences = 0
+    for keys in cases {
+        warm.reset()
+        cold.reset()
+        var context = "刚才我们还在讨论这件事"
+        func step(_ command: KeyCommand) {
+            // Cold replay can take long enough for live context to expire between
+            // the two engines. Compare the cache with identical fresh context.
+            warm.updateContext(before: context)
+            _ = warm.handle(command)
+            coldDictionary.clearSentencePathCache()
+            cold.updateContext(before: context)
+            _ = cold.handle(command)
+            checks += 1
+            if warm.candidates.first?.word != cold.candidates.first?.word { topDifferences += 1 }
+            if warm.candidates.map(\.word) != cold.candidates.map(\.word) { orderDifferences += 1 }
+            if warm.candidates != cold.candidates { candidateDifferences += 1 }
+            if traceCacheDifferences, warm.candidates != cold.candidates {
+                let rank = zip(warm.candidates, cold.candidates).prefix(while: { $0.0 == $0.1 }).count
+                let warmCandidate = warm.candidates.indices.contains(rank) ? String(describing: warm.candidates[rank]) : "missing"
+                let coldCandidate = cold.candidates.indices.contains(rank) ? String(describing: cold.candidates[rank]) : "missing"
+                print("cache difference prefix=\(warm.raw) rank=\(rank + 1) warm=\(warmCandidate) cold=\(coldCandidate)")
+            }
+        }
+        for (index, ch) in keys.enumerated() {
+            let key: KeyCommand = ch == "'" ? .separator : .letter(ch)
+            step(key)
+            if index == 3 || index == 24 || index == 40 || index == 240,
+               ch != "'", !warm.raw.dropLast().hasSuffix("'") {
+                step(.backspace)
+                step(key)
+            }
+            if index == 8 {
+                context = "后来他又提起了这件事"
+            }
+        }
+    }
+    print("cache audit: rows=\(cases.count) checks=\(checks) top1_differences=\(topDifferences) order_differences=\(orderDifferences) candidate_differences=\(candidateDifferences)")
+    exit(candidateDifferences == 0 ? 0 : 1)
+}
+
 func runKeystrokeBench(_ files: [String]) -> Never {
     setbuf(stdout, nil)
-    let bucketOrder = ["1", "2-4", "5-9", "10-19", "20-29", "30+"]
+    let bucketOrder = ["1", "2-4", "5-8", "9", "10", "11-19", "20-29", "30+"]
     let env = ProcessInfo.processInfo.environment
     let trace = env["PINYIN_KEYSTROKE_TRACE"] == "1"
     let limit = Int(env["PINYIN_KEYSTROKE_LIMIT"] ?? "") ?? Int.max
@@ -1181,6 +1485,9 @@ func runKeystrokeBench(_ files: [String]) -> Never {
         var all: [Double] = []
         var buckets: [String: [Double]] = [:]
         var deferred: [Double] = []
+        var spaceCommit: [Double] = []
+        var repairedOnSpace = 0
+        var pendingLengths: [Int] = []
         let engine = InputEngine(dictionary: dictionary)
         for q in cases {
             engine.reset()
@@ -1197,9 +1504,22 @@ func runKeystrokeBench(_ files: [String]) -> Never {
                 }
             }
             if engine.hasPendingTypoRepair {
-                let started = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                // Model the 120 ms pause path immediately after typing, before the separate
+                // Space replay can warm the dictionary's shared sentence-decode cache.
+                let pauseStarted = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 _ = engine.applyDeferredTypoRepair()
-                deferred.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - started) / 1_000_000.0)
+                deferred.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - pauseStarted) / 1_000_000.0)
+
+                // Measure the actual synchronous fallback used when Space is pressed before
+                // the 120 ms UI pause callback fires, including candidate commit bookkeeping.
+                let commitEngine = InputEngine(dictionary: dictionary)
+                for ch in q { _ = commitEngine.handle(ch == "'" ? .separator : .letter(ch)) }
+                let previousTop = commitEngine.candidates.first?.word
+                let commitStarted = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                let commit = commitEngine.handle(.space)
+                spaceCommit.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - commitStarted) / 1_000_000.0)
+                if case .commit(let text) = commit, text != previousTop { repairedOnSpace += 1 }
+                pendingLengths.append(q.filter { $0 != "'" }.count)
             }
         }
         engine.reset()
@@ -1228,12 +1548,120 @@ func runKeystrokeBench(_ files: [String]) -> Never {
                       over167, 100.0 * Double(over167) / Double(max(1, all.count)),
                       over333, 100.0 * Double(over333) / Double(max(1, all.count)),
                       over50, over100, over200))
-        if !deferred.isEmpty { print(line("deferred repair", deferred) + " (once after pause/space per long sentence)") }
+        if !deferred.isEmpty { print(line("pause engine", deferred) + " (repair query only; controller schedules after 120 ms pause)") }
+        if !spaceCommit.isEmpty {
+            let sortedLengths = pendingLengths.sorted()
+            print(line("space engine", spaceCommit)
+                  + String(format: " (sync repair + commit; changed committed text %d/%d, input letters p50=%d p95=%d)",
+                           repairedOnSpace, spaceCommit.count,
+                           Int(percentile(sortedLengths.map(Double.init), 0.50)),
+                           Int(percentile(sortedLengths.map(Double.init), 0.95))))
+        }
     }
     exit(0)
 }
 
 if !keystrokeBenchFiles.isEmpty { runKeystrokeBench(keystrokeBenchFiles) }
+
+if !deferredRepairBenchFiles.isEmpty {
+    struct RepairBenchCase {
+        let pinyin: String
+        let expected: String
+    }
+    var cases: [RepairBenchCase] = []
+    for path in deferredRepairBenchFiles {
+        guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+            fail("cannot read cases file: \(path)")
+        }
+        for rawLine in content.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            let line = String(rawLine)
+            if line.trimmingCharacters(in: .whitespaces).isEmpty || line.hasPrefix("#") { continue }
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard columns.count >= 2 else { fail("\(path): expected 'pinyin<TAB>expected_sentence' rows") }
+            cases.append(RepairBenchCase(pinyin: String(columns[0]), expected: String(columns[1])))
+        }
+    }
+    guard !cases.isEmpty else { fail("no cases found") }
+    guard let workerDictionary = try? PinyinDictionary(contentsOf: URL(fileURLWithPath: dictPath)) else {
+        fail("cannot load isolated deferred-repair dictionary")
+    }
+    var timings: [Double] = []
+    var beforeTop1 = 0, afterTop1 = 0, beforeTop5 = 0, afterTop5 = 0
+    var changed = 0, pendingCases = 0, pendingExpectedBefore = 0
+    var pendingExpectedAfter = 0, pendingRepairCandidates = 0, nonPendingChanged = 0
+    let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+    for item in cases {
+        let engine = InputEngine(dictionary: workerDictionary)
+        for ch in item.pinyin { _ = engine.handle(ch == "'" ? .separator : .letter(ch)) }
+        let previous = engine.candidates
+        guard engine.hasPendingTypoRepair else {
+            let repaired = workerDictionary.deferredTypoRepairCandidates(for: item.pinyin)
+            let applied = engine.applyDeferredTypoRepairCandidates(repaired, for: item.pinyin)
+            if applied || engine.candidates != previous { nonPendingChanged += 1 }
+            if previous.first?.word == item.expected { beforeTop1 += 1; afterTop1 += 1 }
+            if previous.prefix(5).contains(where: { $0.word == item.expected }) {
+                beforeTop5 += 1; afterTop5 += 1
+            }
+            continue
+        }
+        pendingCases += 1
+        if previous.prefix(InputEngine.pageSize).contains(where: { $0.word == item.expected }) {
+            pendingExpectedBefore += 1
+        }
+        let queryStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let repaired = workerDictionary.deferredTypoRepairCandidates(for: item.pinyin)
+        timings.append(Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - queryStart) / 1_000_000.0)
+        if repaired.contains(where: { $0.word == item.expected && $0.typoVariant != nil }) {
+            pendingRepairCandidates += 1
+        }
+        let didChange = engine.applyDeferredTypoRepairCandidates(repaired, for: item.pinyin)
+        let after = engine.candidates
+        if previous.first?.word == item.expected { beforeTop1 += 1 }
+        if after.first?.word == item.expected { afterTop1 += 1 }
+        if previous.prefix(5).contains(where: { $0.word == item.expected }) { beforeTop5 += 1 }
+        if after.prefix(5).contains(where: { $0.word == item.expected }) { afterTop5 += 1 }
+        if after.prefix(InputEngine.pageSize).contains(where: { $0.word == item.expected }) {
+            pendingExpectedAfter += 1
+        }
+        if didChange { changed += 1 }
+    }
+    let sorted = timings.sorted()
+    func percentile(_ p: Double) -> Double {
+        guard !sorted.isEmpty else { return 0 }
+        let index = max(0, min(sorted.count - 1, Int((p * Double(sorted.count)).rounded(.up)) - 1))
+        return sorted[index]
+    }
+    let total = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1_000_000_000.0
+    print(String(format: "deferred typo query (isolated dictionary): n=%d p50=%.2fms p95=%.2fms p99=%.2fms max=%.2fms total=%.2fs",
+                 timings.count, percentile(0.50), percentile(0.95), percentile(0.99), sorted.last ?? 0, total))
+    print("deferred repair dataset: cases=\(cases.count), pending typo cases=\(pendingCases), worker repaired expected=\(pendingRepairCandidates)/\(pendingCases), expected visible first page=\(pendingExpectedBefore)/\(pendingCases) -> \(pendingExpectedAfter)/\(pendingCases), pending candidate list changed=\(changed)/\(pendingCases), non-pending list changed=\(nonPendingChanged)")
+    print("deferred repair accuracy (all cases): top1 \(beforeTop1)/\(cases.count) -> \(afterTop1)/\(cases.count), top5 \(beforeTop5)/\(cases.count) -> \(afterTop5)/\(cases.count)")
+    let queue = DispatchQueue(label: "pinyin-cli.deferred-repair-coalescing-bench")
+    let tokenState = DeferredBenchTokenState()
+    let queueDone = DispatchSemaphore(value: 0)
+    let latestQuery = cases.last!.pinyin
+    let queueStarted = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+    for token in 1...8 {
+        tokenState.setLatest(token)
+        queue.async {
+            guard tokenState.isCurrent(token) else {
+                tokenState.recordSkipped()
+                return
+            }
+            _ = workerDictionary.deferredTypoRepairCandidates(for: latestQuery)
+        }
+    }
+    tokenState.setLatest(9)
+    queue.async {
+        if tokenState.isCurrent(9) { _ = workerDictionary.deferredTypoRepairCandidates(for: latestQuery) }
+        queueDone.signal()
+    }
+    queueDone.wait()
+    let queueWaitMs = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - queueStarted) / 1_000_000.0
+    print(String(format: "deferred queue coalescing: stale queued=8 skipped=%d latest wait+query=%.2fms (one isolated dictionary, serial queue)",
+                 tokenState.skipped, queueWaitMs))
+    exit(0)
+}
 
 // MARK: - Multi-hundred-character passage evaluation
 

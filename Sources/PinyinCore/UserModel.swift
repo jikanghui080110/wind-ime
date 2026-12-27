@@ -40,7 +40,46 @@ public final class UserModel {
     /// raw pinyin letters -> most recently picked candidate text
     private var lastChoice: [String: String] = [:]
     /// learned phrases: combined pinyin letters -> phrase text (built from consecutive commits)
-    private var phrases: [String: [String: Int]] = [:]
+    private var phrases: [String: [String: Int]] = [:] {
+        didSet { completionKeys = nil }
+    }
+    // Derived from the local phrase store. Loading or merging resets this cache.
+    private var completionKeys: [String]?
+
+    /// Offer one repeated phrase when only a short suffix is missing. Keys are
+    /// normalized Latin letters. Bound the work for very common prefixes.
+    func phraseCompletion(for prefix: String) -> (key: String, text: String)? {
+        let length = prefix.utf8.count
+        guard (5..<40).contains(length), !phrases.isEmpty, !prefix.contains("'") else { return nil }
+        if completionKeys == nil {
+            completionKeys = phrases.compactMap { key, values in
+                values.values.contains(where: { $0 >= 2 }) ? key : nil
+            }.sorted()
+        }
+        guard let keys = completionKeys, !keys.isEmpty else { return nil }
+        var low = 0, high = keys.count
+        while low < high {
+            let mid = (low + high) / 2
+            if keys[mid] <= prefix { low = mid + 1 } else { high = mid }
+        }
+        var best: (key: String, text: String, count: Int)?
+        for key in keys[low..<min(low + 32, keys.count)] {
+            guard key.hasPrefix(prefix) else { break }
+            guard key.utf8.count - length <= min(5, length / 2), let words = phrases[key] else { continue }
+            for (text, count) in words where count >= 2 && (3...8).contains(text.count) {
+                if let prior = best {
+                    if prior.count > count { continue }
+                    if prior.count == count {
+                        if prior.key.utf8.count < key.utf8.count { continue }
+                        if prior.key.utf8.count == key.utf8.count && prior.text <= text { continue }
+                    }
+                }
+                best = (key, text, count)
+            }
+        }
+        guard let winner = best else { return nil }
+        return (winner.key, winner.text)
+    }
     /// typed+intended letter pair (e.g. "bh" for b typed instead of h) -> confirmed count
     private var typos: [String: Int] = [:]
     /// personalized character bigrams from committed text -> count
@@ -320,7 +359,11 @@ public final class UserModel {
     public func recordPhrase(pinyin: String, text: String) {
         let key = UserModel.normalize(pinyin)
         guard key.count >= 2, !text.isEmpty else { return }
+        // Only a second occurrence can add a key to the sorted lookup.
+        // Read the current counts from phrases when resolving a completion.
+        let previousKeys = completionKeys
         phrases[key, default: [:]][text, default: 0] += 1
+        if phrases[key]?[text] != 2 { completionKeys = previousKeys }
         scheduleSave()
     }
 
@@ -357,6 +400,12 @@ public final class UserModel {
     public func typoBonus(from typed: Character, to intended: Character) -> Double {
         guard let n = typos["\(typed)\(intended)"], n > 0 else { return 0 }
         return min(3.0, 1.2 * log(1.0 + Double(n)))
+    }
+
+    /// Copies the small directional typo model for a background query. The caller must capture
+    /// this value on the owning thread; workers use the copy without touching this mutable model.
+    public func typoBonusSnapshot() -> [String: Double] {
+        typos.mapValues { min(3.0, 1.2 * log(1.0 + Double($0))) }
     }
 
     public func typoCount(from typed: Character, to intended: Character) -> Int {

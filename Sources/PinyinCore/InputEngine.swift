@@ -99,7 +99,11 @@ public final class InputEngine {
     /// candidate. This keeps typing responsive without losing the repair.
     private var pendingTypoRepair = false
     public var hasPendingTypoRepair: Bool { pendingTypoRepair }
-    private static let deferredTypoRepairLetterThreshold = 12
+    // Keep multi-variant typo decoding out of the 10–19 letter interactive
+    // range, where it can multiply the cost of an otherwise normal query.
+    // Short typo repairs still happen immediately; longer ones run on pause
+    // or before Space commits.
+    private static let deferredTypoRepairLetterThreshold = 9
 
     private func letterCount(_ text: String) -> Int {
         text.reduce(0) { $0 + ($1 == "'" ? 0 : 1) }
@@ -213,6 +217,35 @@ public final class InputEngine {
             highlighted = min(oldHighlight, max(0, candidates.count - 1))
         }
         return candidates.first?.word != previousTop
+    }
+
+    /// Applies candidates produced by an isolated background dictionary for this exact
+    /// composition. The caller must check its request generation before calling this method.
+    /// Repaired candidates are appended at the end of the first page so they are visible
+    /// without displacing the existing personalized candidate order.
+    @discardableResult
+    public func applyDeferredTypoRepairCandidates(_ repaired: [Candidate], for expectedRaw: String) -> Bool {
+        guard isComposing, pendingTypoRepair, raw == expectedRaw else { return false }
+        let previousCandidates = candidates
+        let highlightedWord = highlightedWord
+        let existingWords = Set(candidates.map(\.word))
+        let admitted = repaired
+            .filter { $0.typoVariant != nil && !existingWords.contains($0.word) }
+            .sorted { a, b in a.score != b.score ? a.score > b.score : a.word < b.word }
+        // Keep the synchronous commit fallback available. Worker candidates do not carry the
+        // live engine's context and choice bonuses, so they must not suppress exact Space repair.
+        guard !admitted.isEmpty else { return false }
+        // Worker scores do not include the live engine's user/context bonuses. Keep every
+        // existing candidate in its original order and place repairs after the visible page.
+        let insertionIndex = min(InputEngine.pageSize - 1, candidates.count)
+        candidates.insert(contentsOf: admitted, at: insertionIndex)
+        if candidates.count > 120 { candidates.removeLast(candidates.count - 120) }
+        if let highlightedWord, let selected = candidates.firstIndex(where: { $0.word == highlightedWord }) {
+            highlighted = selected
+        } else {
+            highlighted = 0
+        }
+        return candidates != previousCandidates
     }
 
     private func commit(_ word: String, chosen: Candidate? = nil) -> EngineOutput {
@@ -336,17 +369,10 @@ public final class InputEngine {
         return result
     }
 
-    /// Last `maxChars` CJK characters of the remembered document context.
+    /// Last `maxChars` CJK characters in the current uninterrupted run.
     private func contextSuffix(_ maxChars: Int) -> String {
-        var chars: [Character] = []
-        for run in contextRuns.reversed() {
-            for ch in run.reversed() {
-                chars.append(ch)
-                if chars.count == maxChars { break }
-            }
-            if chars.count == maxChars { break }
-        }
-        return String(chars.reversed())
+        guard let run = contextRuns.last else { return "" }
+        return String(run.suffix(maxChars))
     }
 
     /// Updates the context from the real text before the cursor (read from the client app),
@@ -368,10 +394,11 @@ public final class InputEngine {
         contextRuns = runs
         contextNgrams = InputEngine.makeNgrams(fromRuns: runs)
         documentStamp = now
-        if let last = text.unicodeScalars.last, InputEngine.isCJK(last) {
-            let cjkScalars = Array(text.unicodeScalars.filter { InputEngine.isCJK($0) })
+        let scalars = text.unicodeScalars
+        if let last = scalars.last, InputEngine.isCJK(last) {
             contextScalar = last.value
-            contextPreviousScalar = cjkScalars.count >= 2 ? cjkScalars[cjkScalars.count - 2].value : 0
+            let previous = scalars.dropLast().last
+            contextPreviousScalar = previous.flatMap { InputEngine.isCJK($0) ? $0.value : nil } ?? 0
             contextWordId = dictionary.contextWordId(forEndingOf: text)
             contextStamp = now
             startsNewContextRun = false
@@ -539,6 +566,17 @@ public final class InputEngine {
                                           contextNgrams: ctxNgrams,
                                           repairTypos: repairTypos,
                                           decodeCacheToken: decodeSession)
+        }
+        // Keep the default and the first eight shortcuts. Do not move an
+        // existing candidate or turn an invalid input into an automatic commit.
+        if let userModel, !candidates.isEmpty, raw.utf8.count < 40,
+           let phrase = userModel.phraseCompletion(for: raw),
+           !candidates.contains(where: { $0.word == phrase.text }) {
+            let completion = Candidate(word: phrase.text, plainKey: phrase.key,
+                                       segKey: phrase.key, weight: 0,
+                                       isAbbreviation: false, score: 0)
+            candidates.insert(completion, at: min(InputEngine.pageSize - 1, candidates.count))
+            if candidates.count > 120 { candidates.removeLast() }
         }
         highlighted = 0
     }

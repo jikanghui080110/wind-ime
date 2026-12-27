@@ -22,7 +22,7 @@ echo "==> Engine selftest"
 echo "==> Evaluation sets"
 for cases in Tests/sentence_cases.tsv Tests/long_cases.tsv Tests/holdout_cases.tsv \
              Tests/collocation_cases.tsv Tests/names_phrases_cases.tsv \
-             Tests/blind_short_cases.tsv Tests/blind_long_cases.tsv; do
+             Tests/hot_terms_cases.tsv Tests/blind_short_cases.tsv Tests/blind_long_cases.tsv; do
     echo
     python3 Tools/eval_sentences.py --cli "$CLI" --cases "$cases" | \
         grep -E "^(sentence eval|  all rows|  top-k accuracy \(all rows\)|  timing)" || true

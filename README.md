@@ -30,14 +30,16 @@ Wind 是一个用 Swift 编写的小型 macOS 输入法（Input Method Kit），
 - **相邻键纠错**：打错一个相邻键或相邻两个字母顺序颠倒也能找回想要的词/句子。当原样输入拿不出像样的词（全是单字凑的，或根本不是合法拼音）时，会对每个字母尝试 QWERTY 相邻键替换、以及对相邻字母尝试顺序对调（不限按键是否物理相邻），把能重新组成合法拼音的候选按得分减罚后与原结果竞争，只有严格更高分才排到前面：`nibao` → 你好（h 打成了 b）、`shijje` → 世界（i 打成了 j）、`woyaocjifan` → 我要吃饭（h 打成了 j）、`jintiantq` → 今天天气、`wokna` → 我看（`na` 打成了 `an` 的顺序）、`zhognguo` → 中国。原样输入本身是个常用整词（如 `banwei` → 班味、`zundujiadu` → 尊嘟假嘟）时不会被“纠错”成别的词；正常输入、进行中的半截拼音（如 `nih`）和全拼+简拼混打不受影响。长句里只在原样解析出现可疑片段（简拼/模糊匹配或生僻词）时才尝试纠错，并优先在这些片段的位置尝试相邻键，所以句子末尾的滑手也能纠正（如 57 字母长句最后 `n` 打成相邻的 `m`），正确的长句不会被反复重算。2026-12-23 新增**多打字母**修复：相邻重复键（`nihhao` → 你好、`zhonggguo` → 中国）会优先尝试删除一个重复字母，24 个字母以内的短语也会尝试删除单个多余字母（`jintiantianqqi` → 今天天气）；仍只处理一处打错，最长支持 120 个字母内的输入。
 - **错按学习（个性化纠错）**：当你选了「相邻键纠错」找回来的候选（比如打 `nibao` 选了「你好」），Wind 会把这次错按记为“打了 b 本意是 h”（方向性按键对），并记住 `nibao → 你好`。之后：同一拼写再打时直接把你选过的候选排第一；其它输入里出现同样的按键滑手（如 `nibaoma` → 你好吗）时，纠错罚分也会降低、更容易被优先找回来。学到的错误按键对保存在 `user.json`（v8，兼容读取旧版），多次确认后最高可抵消 3.0 的纠错罚分。错按记录只统计真正选中的纠错候选，正常选词不会污染。
 - **疑问短语与热词**：`Resources/custom_words.tsv` 手工收录了「能不能/是不是/要不要/有没有/好不好/会不会/对不对/行不行/可不可以/知不知道…」等常用疑问短语（所以 `nbn` → 能不能、`sbs` → 是不是、`yby` → 要不要）、「视频号、视频通话、微信支付、快递柜、取件码、寄件、早八、瑞幸、喜茶、奈雪、蜜雪冰城、老干妈、健康码、行程码、借呗、外卖员、充电桩、扫一扫、抢红包」等现代热词，以及 2025–2026 年流行语/热梗：「韧性、具身智能、苏超、赛博对账、数字游民、活人感、预制人、预制朋友圈、情绪价值、主理人、邪修、村咖、来财、浪浪山小妖怪、高雅人士、拼好饭、如何呢又能怎、敬自己一杯、助我破鼎、鸡排主理人、包搭子、爱你老己、馕言文、从从容容、连滚带爬、游刃有余、高能量的一天、丝瓜汤文学、最棒的小羊、摆烂、松弛感、显眼包、搭子、班味、硬控、破防、社死、红温、偷感、电子榨菜、电子布洛芬、尊嘟假嘟、那咋了、搞抽象、脑腐、窝囊废、小趴菜、泼天富贵、凡尔赛、上岸、牛马、打螺丝、搬砖、舔狗、恋爱脑、回答我、深度求索、魔丸」等（例：`banwei` → 班味、`songchigan` → 松弛感、`qingxujiazhi` → 情绪价值、`zundujiadu` → 尊嘟假嘟、`nazale` → 那咋了、`ruheneyounengzen` → 如何呢又能怎）。这些词由 `Tools/build_dict.py` 合并时生效（权重经人工设定）。
-- **固定名称与固定搭配**：`Resources/names_phrases.tsv` 手工整理了 799 条固定名称与常用搭配（由 `Tools/build_dict.py` 最后合并，权重权威；`Tools/check_curated_lexicon.py` 校验词形、音节、字数与冲突），分为：
+- **固定名称与固定搭配**：`Resources/names_phrases.tsv` 手工整理了 952 条固定名称与常用搭配（由 `Tools/build_dict.py` 最后合并，权重权威；`Tools/check_curated_lexicon.py` 校验词形、音节、字数与冲突），分为：
   - **公司与品牌**：腾讯、阿里巴巴、字节跳动、美团、拼多多、京东、网易、小米、华为、大疆、科大讯飞、宁德时代、比亚迪、蔚来、理想汽车、国家电网、中国移动、中国石油、工商银行、招商银行、顺丰、中通快递、农夫山泉、康师傅、可口可乐、星巴克、瑞幸咖啡、蜜雪冰城、麦当劳、肯德基、海底捞、优衣库、名创优品、泡泡玛特、欧莱雅、劳力士、特斯拉、丰田、本田、奥迪、宝马、奔驰、保时捷、凯迪拉克、小鹏汽车、极氪、领克、问界、奇瑞、五菱等；
   - **软件 / 应用 / 网站**：飞书、钉钉、企业微信、腾讯会议、腾讯文档、腾讯视频、百度网盘、百度地图、高德地图、搜狗输入法、微信输入法、讯飞输入法、小红书、哔哩哔哩、知乎、豆瓣、微博、虎扑、贴吧、脉脉、得物、闲鱼、盒马、携程、去哪儿、飞猪、同程、爱奇艺、优酷、网易云音乐、喜马拉雅、剪映、美图秀秀、学习强国、人民日报、新华社、豆包、通义千问、文心一言、深度求索等；
   - **人名**：马云、马化腾、雷军、任正非、刘强东、张一鸣、李彦宏、董明珠、钟睒睒、王传福、余承东、孟晚舟、罗永浩、董宇辉、李佳琦、周杰伦、刘德华、刘亦菲、赵丽颖、沈腾、张艺谋、鲁迅、老舍、李白、杜甫、苏轼、王维、曹操、孔子、毛泽东、周恩来、邓小平、钱学森、袁隆平、屠呦呦、杨振宁，以及莫言、刘慈欣、贝多芬、爱因斯坦、马斯克、乔布斯、黄仁勋等其他领域代表人物；
   - **高校与机构**：清华、北大、复旦、上海交大、浙大、南大、中科大、武大、华科、中山、同济、南开、人大、北师大、哈工大、西交、川大、厦大、港大、港中文、中科院、社科院、中国人民银行、国家发改委、外交部、教育部等；
   - **固定搭配与高频表达**：深度学习、大语言模型、大模型、知识图谱、新质生产力、碳达峰、微服务、私域流量、公域流量、复购率、商业智能、市值管理、北向资金、值得注意的是、更重要的是等书面连接，以及实事求是、齐心协力、踔厉奋发、勇毅前行、财源广进、万事如意、阖家幸福、高高兴兴、一路顺风、废寝忘食、一箭双雕等高频固定短语。
-  权重按知名度分层（4000/2500/1500/800），并按冲突检查压低会抢走常用词首选的名称权重（例如 `lianjia` 仍以「脸颊」为首选、「链家」紧随其后；`maodun` 仍以「矛盾」为首选、「茅盾」排第二；`lixiang` 仍以「理想」为首选、「李想」排第二；`hushi` 仍以「护士」为首选、「胡适」第三）。新增后 `feishu` → 飞书（原来飞书只排第 18）、`dingding` → 钉钉、`meituan` → 美团、`leijun` → 雷军、`zhangyiming` → 张一鸣，`shenduxuexi` → 深度学习、`dayuyanmoxing` → 大语言模型、`damoxing` → 大模型、`zhishitupu` → 知识图谱、`xinzhishengchanli` → 新质生产力、`tandafeng` → 碳达峰、`qixinxieli` → 齐心协力等。回归用例见 `Tests/names_phrases_cases.tsv`（74 条，含 8 条普通词保护用例，全部 top-1 通过）；改词表后运行 `python3 Tools/check_curated_lexicon.py` 可检查错误读音、字数不匹配、重复行、与参考词典读音不一致以及与现有词的权重冲突。
+  权重按知名度分层（4000/2500/1500/800），并按冲突检查压低会抢走常用词首选的名称权重（例如 `lianjia` 仍以「脸颊」为首选、「链家」紧随其后；`maodun` 仍以「矛盾」为首选、「茅盾」排第二；`lixiang` 仍以「理想」为首选、「李想」排第二；`hushi` 仍以「护士」为首选、「胡适」第三）。新增后 `feishu` → 飞书（原来飞书只排第 18）、`dingding` → 钉钉、`meituan` → 美团、`leijun` → 雷军、`zhangyiming` → 张一鸣，`shenduxuexi` → 深度学习、`dayuyanmoxing` → 大语言模型、`damoxing` → 大模型、`zhishitupu` → 知识图谱、`xinzhishengchanli` → 新质生产力、`tandafeng` → 碳达峰、`qixinxieli` → 齐心协力等。当前固定词组回归见 `Tests/names_phrases_cases.tsv`（105 条，105 条 top-1；单独的常用搭配回归为 22/22）；改词表后运行 `python3 Tools/check_curated_lexicon.py` 可检查错误读音、字数不匹配、重复行、与参考词典读音不一致以及与现有词的权重冲突。
 - **语料词频校准**：用训练语言模型的同一批语料（Tatoeba + Leipzig 新闻）统计每个多字词的真实出现次数，把词典里明显偏高/偏低的词频校准（`Tools/build_word_freq.py` 生成 `Resources/corpus_freq.tsv`，约 1 万条调整；开头/结尾是「的、了、在、是、我、你…」等虚词的词不做调整，避免把跨词碎片当成词）。
+- **社交口语语料（可选）**：可以把获得授权、已经脱敏的 TXT/CSV/TSV/JSONL 文本交给 `Tools/prepare_social_corpus.py`。它会移除 URL、邮箱、@账号、手机号样式、推广行、符号噪声和重复行，只写入本地 `vendor/lm-corpus/social/social_clean.txt`；该目录被 `.gitignore` 忽略，不会随项目提交。只有显式设置 `LM_SOCIAL_WEIGHT=1`，它才会参与字、词、三元和词性模型训练。项目不提供微博、小红书或哔哩哔哩爬虫，也不把平台评论原文直接纳入发布包。
+- LCCC 下载器默认使用 Hugging Face 地址；网络不可达时可显式指定兼容镜像，例如 `LCCC_URL=https://hf-mirror.com/datasets/silver/lccc/resolve/main/lccc_base_train.jsonl.gz python3 Tools/fetch_lm_corpus.py --skip tatoeba --skip leipzig`。下载地址会写入本地 `vendor/lm-corpus/lccc/NOTICE.md`，便于核对来源。
 - **中文标点**：输入法激活时，标点键自动输出中文全角标点：`,`→`，`、`.`→`。`、`?`→`？`、`!`→`！`、`:`→`：`、`;`→`；`、`(` `)`→`（``）`、`[` `]`→`【``】`、`<` `>`→`《``》`、`\`→`、`、`~`→`～`、`"` 与 `'` 交替输出成对的 `“”` / `‘’`。组合中按标点会先上屏当前候选再输出中文标点（如 `nihao.` → 你好。）；想要英文半角标点请切换到系统 ABC 输入源。
 - 候选按频次排序，每页最多 9 个，支持翻页（一次输入最多保留 120 个候选；长句/短语默认约 30–40 个整句组合，具体取决于可替换的同音词数量）。
 - 支持**前缀匹配**与**首字母缩写**（如 `nih`、`nh` 都能找到「你好」）。
@@ -75,7 +77,7 @@ Wind 是一个用 Swift 编写的小型 macOS 输入法（Input Method Kit），
 # 1. 构建并打包为 build/Wind.app
 bash scripts/build.sh
 
-# 2. 安装到 ~/Library/Input Methods/Wind.app（会自动移除旧的 PinyinInput.app），注册输入源并打开“键盘”设置面板
+# 2. 安装到 ~/Library/Input Methods/Wind.app（校验后原子替换旧版本）
 bash scripts/install.sh
 
 # 3. 卸载：移除应用与用户词频数据
@@ -121,7 +123,7 @@ bash scripts/uninstall.sh
 - **已尝试但移除的模型/策略**：POS 词性三元模型（`pos_lm.bin`）仍按旧消融删除；2026-12-23 还尝试了字符级前馈神经语言模型重排（NLM1，4000 字、6 字上下文、Huffman 层次 softmax，训练 5000 万字符后仍因效果不及其它统计特征而撤除）、3 位置同音替换（会挤占正确的 top-5 候选，已撤除）和早期未校准的词三元状态（现以 lift 模型重新引入并保留）。
 - **可选扩大语料（已评估，默认权重 0）**：`Tools/fetch_lm_corpus.py --with-wikipedia` / `Tools/build_lm.py` 也支持 Leipzig `zho_wikipedia_2018_1M`（100 万句中文维基百科，约 2900 万汉字）。实测把 `LM_WIKI_WEIGHT` 设为 0.6 或 0.25 重训全部字/词/三元模型后，旧盲测集反而从 146/30 降到 145/28（短句 top-1 少 1–4 条、长句少 2 条），百科书面语稀释了日常对话搭配；因此最终默认 `LM_WIKI_WEIGHT=0`，且 `fetch_lm_corpus.py` 默认不再下载维基语料（需显式 `--with-wikipedia`）。本机 `vendor/lm-corpus/leipzig/zho_wikipedia_2018_1M/` 仍保留供实验。
 - **手工补充词**（`Resources/custom_words.tsv`）：自撰的疑问短语、现代热词与 2025–2026 流行语列表，由 `Tools/build_dict.py` 直接合并，不依赖第三方数据。
-- **固定名称与固定搭配**（`Resources/names_phrases.tsv`，799 条）：自撰的公司/品牌、软件/应用/网站、人名、高校与机构、高频固定搭配词表，由 `Tools/build_dict.py` 最后合并（权重权威），不依赖第三方数据；`Tools/check_curated_lexicon.py` 做结构/读音/冲突校验（`scripts/check.sh` 自动运行），回归用例为 `Tests/names_phrases_cases.tsv`。
+- **固定名称与固定搭配**（`Resources/names_phrases.tsv`，952 条）：自撰的公司/品牌、软件/应用/网站、人名、高校与机构、高频固定搭配词表，由 `Tools/build_dict.py` 最后合并（权重权威），不依赖第三方数据；`Tools/check_curated_lexicon.py` 做结构/读音/冲突校验（`scripts/check.sh` 自动运行），回归用例为 `Tests/names_phrases_cases.tsv`。
 - **词频校准**（`Resources/corpus_freq.tsv`）：由 `Tools/build_word_freq.py` 从上面同一批 Tatoeba / Leipzig 语料统计生成（许可同语言模型语料）。
 - **图标**：`Resources/AppIcon.icns`（应用图标，1024 多尺寸）与 `Resources/wind.pdf`、`Resources/wind.tiff`（输入法菜单图标）由 `Tools/make_icons.swift` 用 AppKit 现场绘制生成：`swift Tools/make_icons.swift Resources && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns`。
 - `Resources/dict.bin`、`Resources/lm.bin`、`Resources/word_lm.bin`、`Resources/tri_lm.bin`、`Resources/pos.bin`、`Resources/word_tri_lm.bin`、`Resources/tag_lm.bin`、`Resources/emb.bin`、`Resources/masked_lm.bin`、`Resources/assoc_lm.bin` 均为二进制文件。主要重新生成命令：
@@ -158,7 +160,22 @@ bash scripts/uninstall.sh
 
 **性能与内存（release CLI，默认配置，最终构建）**：冷启动（launch→exit 单查询）**727.6 ms**，峰值常驻内存 **247.4 MB**（peak memory footprint 244.7 MB，新增词向量 6.0 MB + 掩码词模型 8.5 MB + 关联模型 21.0 MB + 字三元 4.0 MB）；整句批量查询稳态短句 **41.4 ms/查询**、长句 **138.6 ms/查询**（本轮前约 27.7/67.1 ms）。本轮前基准为冷启动 599 ms、RSS 144 MB、短/长 27.7/67.1 ms；当前配置以约 1.7 倍内存与 1.5–2 倍查询耗时为代价换了准确率，仍不是最终交付性能状态。
 
-`python3 Tools/eval_sentences.py --cli .build/release/pinyin-cli --cases <TSV>` 会报告 top-1/top-3/top-5、按标签统计、失败用例和耗时（拒绝运行 `sealed/` 下的留出集）。`python3 Tools/eval_sealed.py` 只输出密封集汇总、不显示失败详情。`python3 Tools/benchmark.py` 测冷启动、整句批量查询稳态耗时和峰值内存。`.build/release/pinyin-cli --keystroke-bench Tests/blind_short_cases.tsv Tests/blind_long_cases.tsv` 测真实连续输入时的逐键延迟分布（每个拼音前缀都计时，并单独统计停顿时延迟纠错）。`python3 Tools/eval_adaptation.py --mode both --limit 300` 在 LCCC 对话语料上评估主题缓存和用户词对（可加 `--confirmations N` 模拟同一词对被确认 N 次）；`bash scripts/compat.sh` 用隔离测试用户模型跑 AppKit/WebKit 真实 IMK 输入兼容性场景。`.build/release/pinyin-cli --passage-eval Tests/passage_cases.tsv` 用 `Tools/make_passage_cases.py` 生成的 6 篇 300–500 字文段做两种模式评测：按标点逐句输入（模拟真实输入）和整段不分段连续输入；报告分句 top-1/top-5、字符准确率、逐键延迟和候选数量。`bash scripts/check.sh [--bench]` 可一次跑完自测、所有开发评测集、独立泛化集（仅汇总）、密封集、文段评测和基准。`Tools/tune_decoder.py` 在开发集上对解码器环境常量做坐标搜索，拒绝旧 `blind_*` 和 `sealed/` 留出集。
+`python3 Tools/eval_sentences.py --cli .build/release/pinyin-cli --cases <TSV>` 会报告 top-1/top-3/top-5、按标签统计、失败用例和耗时（拒绝运行 `sealed/` 下的留出集）。`python3 Tools/eval_sealed.py` 只输出密封集汇总、不显示失败详情。`python3 Tools/benchmark.py` 测冷启动、整句批量查询稳态耗时和峰值内存。`.build/release/pinyin-cli --keystroke-bench Tests/blind_short_cases.tsv Tests/blind_long_cases.tsv` 测真实连续输入时的逐键延迟分布（每个拼音前缀都计时，并单独统计停顿时延迟纠错）。`python3 Tools/eval_adaptation.py --mode both --limit 300` 在 LCCC 对话语料上评估主题缓存和用户词对（可加 `--confirmations N` 模拟同一词对被确认 N 次）；`bash scripts/compat.sh` 用隔离用户模型跑 AppKit/WebKit 真实 IMK 输入兼容性场景。`.build/release/pinyin-cli --passage-eval Tests/passage_cases.tsv` 用 `Tools/make_passage_cases.py` 生成的 6 篇 300–500 字文段做两种模式评测：按标点逐句输入（模拟真实输入）和整段不分段连续输入；报告分句 top-1/top-5、字符准确率、逐键延迟和候选数量。`bash scripts/check.sh [--bench]` 可一次跑完自测、所有开发评测集（`rerank.bin` 存在时默认关闭实验重排），独立泛化集（仅汇总）、密封集和基准。`Tools/tune_decoder.py` 在开发集上对解码器环境常量做坐标搜索，拒绝旧 `blind_*` 和 `sealed/` 留出集。
+
+### 实验性线性候选重排
+
+`Tools/train_reranker.py` 可以从开发集候选特征训练 33 维线性重排模型。训练时不要传入 `Tests/holdout_cases.tsv`、`Tests/independent_*` 或 `Tests/sealed/`：
+
+```sh
+python3 Tools/train_reranker.py \
+  --cli .build/release/pinyin-cli \
+  --cases Tests/sentence_cases.tsv Tests/long_cases.tsv \
+          Tests/collocation_cases.tsv Tests/names_phrases_cases.tsv \
+          Tests/blind_short_cases.tsv Tests/blind_long_cases.tsv \
+  --out Resources/rerank.bin
+```
+
+模型默认不启用，以避免长篇连续输入的延迟回退。临时评测或实验时设置 `PINYIN_RERANK=1`；设置 `PINYIN_RERANK=0` 也会明确关闭。当前模型在旧盲测集有小幅收益，但独立集/密封集没有稳定收益，因此仍保留为实验功能。
 
 `Tests/sentence_cases.tsv` 有 270 条日常句子（含 104 条同音字上下文、7 条故意缺词）：
 无上下文的整句基线 **166/270（61.5%）** → 加上字搭配语言模型、扩充词库与调参后 **215/270（79.6%）** → 再经语料词频校准和整句内同音常用词竞争后 **227/270（84.1%）** → 加入词搭配语言模型、调整词内字搭配权重与模糊音罚分后 **240/270（88.9%）** → 扩大语料（+Leipzig 300K，约 3.4 倍文本）、词模型改用动态规划切词并加入单字词搭配后 **244/270（90.4%）** → 放宽每个字位的同音候选范围（短输入 16 个、长输入 8 个，原来只有 8 个，`qi` 的「骑」、`shi` 的「十」原来排不进去）后 **246/270（91.1%）** → 加入字三元模型与真实前文上下文调频后 **248/270（91.9%）** → 再加入的/得/地语法规则与词模型权重微调后 **250/270（92.6%）** → 加入 **LCCC 对话语料**重训字/词模型、**N-best 维特比重排**、**POS 词性语法评分**和词模型 lift 校准后 **255/270（94.4%）** → 尝试 POS 三元模型和词三元惩罚后仍为 **255/270（94.4%）**，消融无收益后已移除这两个模型，开发集保持 **255/270（94.4%）**，前 3 候选覆盖 **268/270（99.3%）**，前 5 候选覆盖 **268/270（99.3%）** → 2026-12-20 语义/语法优化（字三元权重 0.7、词搭配 lift 细化、复合虚词语法、形容词+了、lve/nve 规范化）后 **256/270（94.8%）**，前 3/前 5 仍为 **268/270（99.3%）** → 2026-12-23 加入词三元、POS 标签二元、词向量语义连贯、一致替换打分和首字母边界保护后仍为 **256/270（94.8%）**，前 3/前 5 **268/270（99.3%）**。
@@ -233,7 +250,7 @@ scripts/                      build.sh / install.sh / uninstall.sh / check.sh / 
 Tests/long_cases.tsv          30 条长句评测用例
 Tests/holdout_cases.tsv       37 条独立留出评测用例（25 短句 + 12 长句，不参与调参）
 Tests/collocation_cases.tsv   22 条搭配/语法回归用例
-Tests/names_phrases_cases.tsv 74 条固定名称/固定搭配回归用例（含普通词保护用例）
+Tests/names_phrases_cases.tsv 105 条固定名称/固定搭配回归用例（含普通词保护用例）
 Tests/blind_short_cases.tsv   182 条旧盲测短句（现作开发回归集，数字偏乐观）
 Tests/blind_long_cases.tsv    48 条旧盲测长句（同上）
 Tests/independent_short_cases.tsv 100 条独立泛化短句（10 个新主题，仅汇总跟踪、不调参）
@@ -250,3 +267,15 @@ vendor/rime-pinyin-simp/      词典源文件与 LICENSE
 swift build --product pinyin-cli
 .build/debug/pinyin-cli --selftest
 ```
+
+### 个人词组补全
+
+分段上屏、累计组合至少两次的 3–8 字词组可以参与补全。输入至少 5 个字母，已打完至少三分之二、最多还差 5 个字母时，首页最多补一个词组。原来的前八项顺序保持不变；候选不足九项时补在末尾。已有同文候选保留原位。显式分隔音节或没有已有候选时不补全。按对应数字键可选中，空格仍按当前高亮提交。
+
+索引由本地学习记录按需生成，每次最多检查 32 个匹配拼音键。优先组合次数多的词组，次数相同时优先余下拼音短的词组。未新增持久化字段。
+
+### 本机更新与同音词检查
+
+运行 `bash scripts/install.sh` 会先构建，在目标目录暂存并校验新包，用隔离的用户数据运行自测，再替换本机 Wind。安装后校验失败会尝试恢复原包。常规更新只停止安装路径下的旧 Wind，保留现有输入源选择、系统进程与缓存。首次安装自动登记；需要主动重新登记时可使用 `bash scripts/install.sh --register`。如果曾手动移除 Wind，请在系统键盘设置中按需添加。
+
+`已知` 已加入本地 `Resources/custom_words.tsv`，拼音 `yi zhi`。单打 `yizhi` 保留「一直」和「已知」；可用 `python3 Tools/eval_sentences.py --cli .build/release/pinyin-cli --cases Tests/phrase_expansion_cases.tsv` 检查词组与同音表达。这些用例参与开发，不能当作独立泛化分数。

@@ -81,6 +81,7 @@ CORPORA = [
     ("leipzig-300k", "leipzig/zho_news_2020_300K/zho_news_2020_300K-sentences.txt", "text"),
     ("leipzig-wiki-1m", "leipzig/zho_wikipedia_2018_1M/zho_wikipedia_2018_1M-sentences.txt", "text"),
     ("lccc-500k", "lccc/lccc_base_500k.txt", "text"),
+    ("social", "social/social_clean.txt", "text"),
 ]
 # Sentence counts per corpus are multiplied by this weight. Tatoeba consists of short everyday
 # sentences (median 9 characters) like what people type into an IME, whereas the Leipzig news
@@ -93,6 +94,8 @@ CORPUS_WEIGHTS = {
     # (short -4, long -2 rows vs the news+chat models). Kept optional via LM_WIKI_WEIGHT.
     "leipzig-wiki-1m": float(os.environ.get("LM_WIKI_WEIGHT", "0")),
     "lccc-500k": float(os.environ.get("LM_LCCC_WEIGHT", "0.5")),
+    # User-provided/authorized social text is opt-in and gitignored by default.
+    "social": float(os.environ.get("LM_SOCIAL_WEIGHT", "0")),
 }
 
 

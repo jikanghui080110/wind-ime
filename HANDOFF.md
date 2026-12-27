@@ -46,10 +46,12 @@ In-progress work committed in this snapshot (see `git log`):
      candidate gets a 33-dimensional feature vector (component score deltas vs. best
      path: lexical, char LM, word bigram/trigram, POS tag LM, embedding DP, grammar,
      contextual semantic, masked LM adjusted/mean/count, structural/segmentation stats).
-   - `rerank.bin` format: magic `RRK1`, little-endian `u32` weight count, then that many
-     little-endian `float32` weights; dimension must be 33. Set `PINYIN_RERANK=0` to
-     disable. **No trained `rerank.bin` is present yet**, so current ordering still uses
-     the heuristic score.
+    - `rerank.bin` format: magic `RRK1`, little-endian `u32` weight count, then that many
+      little-endian `float32` weights; dimension must be 33. A trained
+      `Resources/rerank.bin` is included as an experimental artifact and is enabled
+      only with `PINYIN_RERANK=1`; the default ordering remains heuristic because the
+      reranker adds long-input latency without a consistent gain on independent/sealed
+      evaluation sets. Set `PINYIN_RERANK=0` to disable explicitly.
    - Feature export mode: `pinyin-cli --feature-eval <cases.tsv> --feature-out <out.tsv>`
      (cases format: `pinyin<TAB>expected...`). Output rows:
      `case_index<TAB>label(0/1)<TAB>heuristic_score<TAB>f0...f32`.
@@ -57,16 +59,19 @@ In-progress work committed in this snapshot (see `git log`):
 
 ## Not yet done / next steps
 
-1. **Train and install the reranker** (`Resources/rerank.bin`):
-   - Export features for training cases (dev + blind + optionally synthetic corpus; do
-     not train on `Tests/independent_*` or `Tests/sealed/`).
-   - Train pairwise logistic regression / linear ranker on feature differences
-     (positive vs negatives) with L2 regularization, using feature 0..32 matching Swift.
-   - Verify with `PINYIN_RERANK=1`, then measure independent/sealed aggregate metrics.
-2. **Performance**: local search + feature extraction currently add noticeable latency
-   (feature extraction ~30-45 ms/query for 200 candidates; local rescoring ~15 ms × rounds;
-   long queries are slower). Optimize with local deltas, caching, or deferred reranking
-   before shipping. `PINYIN_LOCAL_*` env switches allow ablation.
+1. **Improve the experimental reranker** (`Resources/rerank.bin`):
+    - `Tools/train_reranker.py` now exports features and trains a pairwise linear model
+      with L2 regularization. Training excludes `Tests/holdout_cases.tsv`,
+      `Tests/independent_*`, and `Tests/sealed/`.
+    - The current model is verified with `PINYIN_RERANK=1`; it gives small gains on
+      some legacy blind cases, but independent/sealed results are unchanged overall
+      and long continuous input is slower. Keep it opt-in until feature caching or
+      deferred reranking improves the latency/accuracy tradeoff.
+2. **Performance**: local-search expansion is now disabled by default because its
+   rescoring cost did not improve top-1 on the current sealed evaluation and made
+   long typing substantially slower. It remains available with `PINYIN_LOCAL_SEARCH=1`
+   for experiments. The learned reranker is also opt-in via `PINYIN_RERANK=1`.
+   Future work can revisit local deltas, caching, or deferred reranking.
 3. **Regression + packaging**: run `swift run pinyin-cli --selftest`, full evaluation
    scripts, `bash scripts/build.sh`, `bash scripts/install.sh`,
    `codesign --verify --deep --strict`, installed resource selftest, and
@@ -81,3 +86,19 @@ In-progress work committed in this snapshot (see `git log`):
 - Evaluation commands and model regeneration commands are documented in `README.md`.
 - Compatibility tests use an isolated user model via `scripts/compat.sh`; do not modify
   the real user model for tests.
+
+## 2026-12-25 词组回归
+
+对比上一个本机安装版本，使用相同的拼音、默认参数和空白用户历史。开发用例和词表检查用于检查已知问题，存在重叠，不能合并或视为独立泛化结果。
+
+| 用例 | 原首选命中 | 新首选命中 |
+| --- | ---: | ---: |
+| names_phrases | 92/105 | 105/105 |
+| collocation | 22/22 | 22/22 |
+| sentence | 258/270 | 262/270 |
+| long | 26/30 | 26/30 |
+| blind_short | 159/182 | 159/182 |
+| blind_long | 33/48 | 33/48 |
+| personal | 5/5 | 5/5 |
+
+密封集只看汇总：top-1 109/160，top-5 146/160。完整词优先仅适用于没有前文、没有手动分隔、全拼唯一且临时组词较弱的情况。用户选词继续优先。人称歧义通过首页候选和个人记忆处理。

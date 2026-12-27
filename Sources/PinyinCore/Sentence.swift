@@ -103,6 +103,15 @@ struct SentenceStateKey: Hashable {
     /// word id of the second-to-last word, for the word trigram lift model
     let prevWord: Int32
     let lastWasPlain: Bool
+
+    func precedes(_ other: Self) -> Bool {
+        if last != other.last { return last < other.last }
+        if prevLast != other.prevLast { return prevLast < other.prevLast }
+        if lastWord != other.lastWord { return lastWord < other.lastWord }
+        if lastContent != other.lastContent { return lastContent < other.lastContent }
+        if prevWord != other.prevWord { return prevWord < other.prevWord }
+        return !lastWasPlain && other.lastWasPlain
+    }
 }
 
 struct SentenceNode {
@@ -113,6 +122,17 @@ struct SentenceNode {
     let entryIndex: Int
     let isInitials: Bool
     let isFuzzy: Bool
+
+    // Equal scores must not depend on the iteration order of the preceding DP layer.
+    func ranksBefore(_ other: Self) -> Bool {
+        if score != other.score { return score > other.score }
+        if prevPos != other.prevPos { return prevPos < other.prevPos }
+        if entryIndex != other.entryIndex { return entryIndex < other.entryIndex }
+        if isInitials != other.isInitials { return !isInitials }
+        if isFuzzy != other.isFuzzy { return !isFuzzy }
+        if prevKey != other.prevKey { return prevKey.precedes(other.prevKey) }
+        return prevRank < other.prevRank
+    }
 }
 
 /// Signature of every input that influences the DP layers of `sentencePaths`. The cached
@@ -255,6 +275,12 @@ extension PinyinDictionary {
 
     /// Longest input (in letters) the sentence decoder will try to cover.
     static let sentenceMaxLetters = 6000
+    static let sentenceMaxKeyLength = 24
+
+    func sentencePlainLimit(for key: String, letters: Int) -> Int {
+        let limit = Self.plainAlternatives(forLength: letters)
+        return syllables.contains(key) ? max(limit, Self.sentenceSingleSyllableAlternatives) : limit
+    }
 
     /// How many whole-sentence candidates are offered ahead of ordinary word candidates:
     /// the best path plus variants from N-best decoding, single homophone swaps and
@@ -271,6 +297,9 @@ extension PinyinDictionary {
     /// linear reranking (sorted by heuristic score before the cut).
     static let sentenceFeaturePoolSize = max(20, Int(tuningValue(
         "PINYIN_FEATURE_POOL", default: 200.0)))
+    /// Bound the expensive learned reranker during interactive long input.
+    static let sentenceRerankMaxLetters = max(1, Int(tuningValue(
+        "PINYIN_RERANK_MAX_LETTERS", default: 160.0)))
     /// Whether a two-position swap is capped below its better single-swap component. Capping
     /// protects some measure-word confusions but prevents combining two independently correct
     /// corrections (她+钥匙, 豆浆和油条+队), so it is off by default and available for ablation.
@@ -385,9 +414,12 @@ extension PinyinDictionary {
     /// then repeat on the best intermediate states for several rounds. This generates
     /// candidates that reach beyond the single/pair swap pool (multi-error long sentences
     /// and segmentation mistakes such as 土拍 → 图|拍, 只|助 → 植株, 将|案件|时 → 见|干|见|湿).
-    static let sentenceLocalSearch = tuningValue("PINYIN_LOCAL_SEARCH", default: 1.0) != 0
+    /// Local re-segmentation is kept as an opt-in experiment. Its candidate
+    /// expansion cost dominates long interactive typing while the current
+    /// evaluation sets show no top-1 gain from enabling it.
+    static let sentenceLocalSearch = tuningValue("PINYIN_LOCAL_SEARCH", default: 0.0) != 0
     static let sentenceLocalSearchMaxLetters = Int(tuningValue(
-        "PINYIN_LOCAL_SEARCH_LETTERS", default: 160.0))
+        "PINYIN_LOCAL_SEARCH_LETTERS", default: 64.0))
     static let sentenceLocalSearchRounds = max(1, Int(tuningValue(
         "PINYIN_LOCAL_ROUNDS", default: 3.0)))
     static let sentenceLocalSearchBeam = max(1, Int(tuningValue(
@@ -465,12 +497,28 @@ extension PinyinDictionary {
     /// adjective predicate (及时真及时, 比 compared). Kept out of the final-function-word penalty.
     static let sentenceFinalFunctionWordExceptions: Set<String> = Set(["及时"])
 
+    private static let emotionalReactionVerbs: Set<Character> = Set("跳蹦笑哭叫喊抖")
+
+    /// An emotional state can cause an involuntary reaction. In this construction,
+    /// the reaction is a result complement, even though it starts with a verb.
+    private static func hasEmotionalReactionComplement(_ chars: [Character], at particle: Int) -> Bool {
+        guard particle >= 2, particle + 4 < chars.count,
+              emotionalReactionVerbs.contains(chars[particle + 1]),
+              chars[particle + 2] == "了", chars[particle + 3] == "起", chars[particle + 4] == "来"
+        else { return false }
+        return emotionStativeWords.contains(String(chars[(particle - 2)..<particle]))
+    }
+
     /// Counts particles in a sentence that satisfy the high-confidence 得/地 grammar patterns.
     static func grammarParticleBonus(in text: String) -> Double {
         let chars = Array(text)
         guard chars.count >= 2 else { return 0 }
         var matches = 0
         for i in chars.indices where chars[i] == "的" || chars[i] == "得" || chars[i] == "地" {
+            if hasEmotionalReactionComplement(chars, at: i) {
+                if chars[i] == "得" { matches += 1 }
+                continue
+            }
             let prev = i > 0 ? chars[i - 1] : nil
             let next = i + 1 < chars.count ? chars[i + 1] : nil
             let prev2 = i >= 2 ? String(chars[(i - 2)..<i]) : ""
@@ -496,6 +544,11 @@ extension PinyinDictionary {
         var chars = Array(text)
         guard chars.count >= 2 else { return text }
         for i in chars.indices where chars[i] == "的" || chars[i] == "得" || chars[i] == "地" {
+            if hasEmotionalReactionComplement(chars, at: i) {
+                // Let scoring prefer 得 when both readings are present. Keep 地
+                // available for sentences where the speaker intends a manner reading.
+                continue
+            }
             let prev = i > 0 ? chars[i - 1] : nil
             let next = i + 1 < chars.count ? chars[i + 1] : nil
             let prev2 = i >= 2 ? String(chars[(i - 2)..<i]) : ""
@@ -622,7 +675,7 @@ extension PinyinDictionary {
         let wordContextWeight = PinyinDictionary.sentenceWordContextWeight
         let internalWeight = PinyinDictionary.sentenceInternalContextWeight
         let wordIds = wordModelIds
-        let maxKeyLength = 24
+        let maxKeyLength = Self.sentenceMaxKeyLength
         let trigramActive = trigramModel != nil && PinyinDictionary.sentenceTrigramWeight > 0
 
         let cacheSignature = SentencePathCacheSignature(
@@ -644,17 +697,15 @@ extension PinyinDictionary {
                     // Same length and same prefix: layers are exactly reusable.
                     firstNewEnd = n + 1
                 } else if n > cachedCount {
-                    // Layers before the old last layer were computed as internal layers, so
-                    // they never carried the whole-word bonus that only applies to the full
-                    // input span. Drop the old last layer when that bonus is active and
-                    // recompute from it for the new length.
-                    if wholeWordBonus, layers.count > cachedCount { layers.removeLast() }
+                    // Only a full-input edge can depend on whether this is the final layer
+                    // (whole-word bonus and fuzzy suppression). After the maximum edge span,
+                    // the old final layer is also valid as an internal layer.
+                    if cachedCount <= maxKeyLength { layers.removeLast() }
                     firstNewEnd = layers.count
                 } else {
-                    // Backspace: keep layers up to n, then recompute layer n if the whole-word
-                    // bonus for the shorter input changed it.
+                    // Backspace: apply full-input edge rules at n if a full span fits there.
                     if layers.count > n + 1 { layers.removeLast(layers.count - (n + 1)) }
-                    if wholeWordBonus, layers.count == n + 1 {
+                    if n <= maxKeyLength {
                         layers.removeLast()
                         firstNewEnd = n
                     } else {
@@ -691,10 +742,7 @@ extension PinyinDictionary {
                 for boundary in forcedBoundaries where boundary > start && boundary < end {
                     needed.append(boundary - start)
                 }
-                let plainLimit = syllables.contains(key)
-                    ? max(PinyinDictionary.plainAlternatives(forLength: n),
-                          PinyinDictionary.sentenceSingleSyllableAlternatives)
-                    : PinyinDictionary.plainAlternatives(forLength: n)
+                let plainLimit = sentencePlainLimit(for: key, letters: n)
                 let exactPlain = bestEntryIndices(forPlainKey: key, alignedBoundaries: needed,
                                                  limit: plainLimit)
                 for index in exactPlain {
@@ -895,12 +943,12 @@ extension PinyinDictionary {
                         for (prevRank, prevNode) in prevNodes.enumerated() {
                             let total = prevNode.score + baseScore
                             var list = current[stateKey] ?? []
-                            if list.count >= statePaths, total <= list[list.count - 1].score { continue }
-                            let pos = list.firstIndex(where: { $0.score < total }) ?? list.count
-                            guard pos < statePaths else { continue }
+                            if list.count >= statePaths, total < list[list.count - 1].score { continue }
                             let node = SentenceNode(score: total, prevPos: start, prevKey: prevKey,
                                                     prevRank: prevRank, entryIndex: edge.index,
                                                     isInitials: edge.isInitials, isFuzzy: edge.isFuzzy)
+                            let pos = list.firstIndex(where: { node.ranksBefore($0) }) ?? list.count
+                            guard pos < statePaths else { continue }
                             list.insert(node, at: pos)
                             if list.count > statePaths { list.removeLast() }
                             current[stateKey] = list
@@ -913,12 +961,7 @@ extension PinyinDictionary {
                     let aScore = a.value.first?.score ?? -Double.greatestFiniteMagnitude
                     let bScore = b.value.first?.score ?? -Double.greatestFiniteMagnitude
                     if aScore != bScore { return aScore > bScore }
-                    if a.key.last != b.key.last { return a.key.last < b.key.last }
-                    if a.key.prevLast != b.key.prevLast { return a.key.prevLast < b.key.prevLast }
-                    if a.key.lastWord != b.key.lastWord { return a.key.lastWord < b.key.lastWord }
-                    if a.key.lastContent != b.key.lastContent { return a.key.lastContent < b.key.lastContent }
-                    if a.key.prevWord != b.key.prevWord { return a.key.prevWord < b.key.prevWord }
-                    return !a.key.lastWasPlain && b.key.lastWasPlain
+                    return a.key.precedes(b.key)
                 }.prefix(PinyinDictionary.sentenceMaxStates)
                 var pruned: [SentenceStateKey: [SentenceNode]] = [:]
                 pruned.reserveCapacity(kept.count)
@@ -948,12 +991,7 @@ extension PinyinDictionary {
         }
         finals.sort { a, b in
             if a.score != b.score { return a.score > b.score }
-            if a.key.last != b.key.last { return a.key.last < b.key.last }
-            if a.key.prevLast != b.key.prevLast { return a.key.prevLast < b.key.prevLast }
-            if a.key.lastWord != b.key.lastWord { return a.key.lastWord < b.key.lastWord }
-            if a.key.lastContent != b.key.lastContent { return a.key.lastContent < b.key.lastContent }
-            if a.key.prevWord != b.key.prevWord { return a.key.prevWord < b.key.prevWord }
-            if a.key.lastWasPlain != b.key.lastWasPlain { return !a.key.lastWasPlain && b.key.lastWasPlain }
+            if a.key != b.key { return a.key.precedes(b.key) }
             return a.rank < b.rank
         }
 
@@ -1044,6 +1082,11 @@ extension PinyinDictionary {
                                          perStateLimit: useNBest ? PinyinDictionary.effectiveNBestPerState(forLength: letters.count) : 1,
                                          cacheToken: cacheToken)
         guard let initialBest = initialPaths.first, !initialBest.pieces.isEmpty else { return [] }
+        if useNBest, let sink = sentenceRecallSink {
+            sink("decoder", initialPaths.map { path in
+                path.pieces.map { entry(at: $0.entryIndex).word }.joined()
+            })
+        }
 
         // Second DP pass with bidirectional masked-LM word preferences. The first pass gives a
         // full-sentence context; the masked model then scores every same-reading alternative
@@ -1470,7 +1513,8 @@ extension PinyinDictionary {
                 if k >= 0 && k < nP { edgeIndices.insert(k) }
                 if k + 1 >= 0 && k + 1 < nP { edgeIndices.insert(k + 1) }
             }
-            for i in edgeIndices {
+            // Accumulate in text order: Set iteration can perturb floating-point ties.
+            for i in edgeIndices.sorted() {
                 let newPrev: Int32 = i == 0 ? contextWordId : wordModelIds[newPieces[i - 1].entryIndex]
                 total += wordBigramTerm(newPieces, i, prevWordId: newPrev) - oldBigramTerms[i]
                 total += tagTerm(newPieces, i, prevWordId: newPrev) - oldTagTerms[i]
@@ -1482,7 +1526,7 @@ extension PinyinDictionary {
                     if i >= 0 && i < nP { triIndices.insert(i) }
                 }
             }
-            for i in triIndices {
+            for i in triIndices.sorted() {
                 let prev: Int32 = i == 0 ? contextWordId : wordModelIds[newPieces[i - 1].entryIndex]
                 let pp: Int32 = i == 0 ? -1 : (i == 1 ? contextWordId : wordModelIds[newPieces[i - 2].entryIndex])
                 total += wordTrigramTerm(newPieces, i, prevPrevWordId: pp, prevWordId: prev) - oldTriTerms[i]
@@ -2162,11 +2206,15 @@ extension PinyinDictionary {
             let localBeamWidth = PinyinDictionary.sentenceLocalSearchBeamWidth
             let localWindowResults = PinyinDictionary.sentenceLocalSearchMaxResults
             let localMaxSpan = PinyinDictionary.sentenceLocalSearchMaxSpan
-            let localRounds = PinyinDictionary.sentenceLocalSearchRounds
-            let localBeam = PinyinDictionary.sentenceLocalSearchBeam
+            // Local search is most valuable on short/medium sentences. Long
+            // prefixes are typed repeatedly, so use a smaller adaptive budget
+            // instead of paying the full search cost on every keystroke.
+            let localScale = letters.count > 96 ? 0.5 : (letters.count > 64 ? 0.75 : 1.0)
+            let localRounds = max(1, Int(ceil(Double(PinyinDictionary.sentenceLocalSearchRounds) * localScale)))
+            let localBeam = max(1, Int(ceil(Double(PinyinDictionary.sentenceLocalSearchBeam) * localScale)))
             let localMaxDrop = PinyinDictionary.sentenceLocalSearchMaxDrop
             let localFrontierDrop = PinyinDictionary.sentenceLocalSearchFrontierDrop
-            let localRescoreBudget = PinyinDictionary.sentenceLocalSearchRescoreBudget
+            let localRescoreBudget = max(24, Int(Double(PinyinDictionary.sentenceLocalSearchRescoreBudget) * localScale))
             let localUseMasked = PinyinDictionary.sentenceLocalSearchUseMasked
             let localMaskedActive = usePathMasked && localUseMasked
             let localMaskedWeight = maskedPathWeight
@@ -2791,7 +2839,8 @@ extension PinyinDictionary {
             // (best path, N-best parses, single/pair swaps and local-search results) gets the
             // same feature vector computed from its word sequence, so the learned model can
             // compare candidates from different generators on one scale.
-            let shouldExtractFeatures = rerankWeights != nil || featureSink != nil
+            let shouldExtractFeatures = featureSink != nil ||
+                (rerankWeights != nil && letters.count <= PinyinDictionary.sentenceRerankMaxLetters)
             if shouldExtractFeatures {
                 func maskedRaw(_ pieces: [SentencePiece]) -> (sum: Double, count: Int) {
                     guard let maskedLM, pieces.count >= 2 else { return (0, 0) }
@@ -2813,7 +2862,7 @@ extension PinyinDictionary {
                     var p = piecesBreakdown(pieces)
                     p.grammar = posGrammarScore(pieces)
                     p.semantic = contextualSemanticScore(pieces)
-                    if let maskedLM, maskedWeight != 0, pieces.count >= 2 {
+                    if maskedLM != nil, maskedWeight != 0, pieces.count >= 2 {
                         let raw = maskedRaw(pieces)
                         if raw.count > 0 {
                             p.maskedAdj = raw.sum - PinyinDictionary.sentenceMaskedTokenPenalty * Double(raw.count)
@@ -2938,8 +2987,7 @@ extension PinyinDictionary {
                 }
             }
         }
-        if let rerankedOutput { return rerankedOutput }
-
+        if let rerankedOutput, sentenceRecallSink == nil { return rerankedOutput }
         alternatives.sort { a, b in a.score != b.score ? a.score > b.score : a.text < b.text }
         for alt in alternatives + pairs + localAlternatives {
             if seen.contains(alt.text) { continue }
@@ -2952,6 +3000,9 @@ extension PinyinDictionary {
             if a.score != b.score { return a.score > b.score }
             return a.word < b.word
         }
-        return Array(results.prefix(limit))
+        if useNBest, let sink = sentenceRecallSink {
+            sink("pool", results.map(\.word))
+        }
+        return rerankedOutput ?? Array(results.prefix(limit))
     }
 }

@@ -406,7 +406,7 @@
 界面新闻	jie mian xin wen	800
 虎嗅	hu xiu	800
 钛媒体	tai mei ti	800
-极客公园	ji ke gong yuan	800
+极客公园	ji ke gong yuan	3000
 少数派	shao shu pai	800
 爱范儿	ai fan er	800
 果壳	guo ke	500
@@ -792,6 +792,62 @@
 # ---------------------------------------------------------------------------
 # 固定搭配与高频表达：书面连接、常用短语
 # ---------------------------------------------------------------------------
+# 日常与办公：动作、对象及易混搭配
+这个药	zhe ge yao	50000
+饭后再吃	fan hou zai chi	2500
+有经验的经理	you jing yan de jing li	3000
+我的任务	wo de ren wu	1800
+任务清单	ren wu qing dan	2000
+分配任务	fen pei ren wu	1500
+任务进度	ren wu jin du	1500
+人物关系	ren wu guan xi	1500
+人物形象	ren wu xing xiang	1800
+人物设定	ren wu she ding	1500
+人物介绍	ren wu jie shao	1500
+会议记录	hui yi ji lu	3500
+会议纪要	hui yi ji yao	2000
+会议链接	hui yi lian jie	2500
+分享链接	fen xiang lian jie	2500
+复制链接	fu zhi lian jie	3000
+发送链接	fa song lian jie	2000
+打开链接	da kai lian jie	2500
+下载链接	xia zai lian jie	2000
+网页链接	wang ye lian jie	2000
+点击链接	dian ji lian jie	2000
+网络连接	wang luo lian jie	2500
+重新连接	chong xin lian jie	2500
+蓝牙连接	lan ya lian jie	2000
+连接设备	lian jie she bei	2000
+连接失败	lian jie shi bai	2000
+连接成功	lian jie cheng gong	2000
+断开连接	duan kai lian jie	2000
+# 输入、开发与学习
+候选词	hou xuan ci	4000
+候选窗口	hou xuan chuang kou	1500
+个人词库	ge ren ci ku	2000
+自定义短语	zi ding yi duan yu	2000
+常用词组	chang yong ci zu	1500
+同音词	tong yin ci	4000
+提示词	ti shi ci	3500
+切换输入法	qie huan shu ru fa	1800
+拼音输入法	pin yin shu ru fa	1800
+性能优化	xing neng you hua	1800
+测试用例	ce shi yong li	2000
+回归测试	hui gui ce shi	1500
+用户反馈	yong hu fan kui	1800
+项目复盘	xiang mu fu pan	1500
+需求评审	xu qiu ping shen	1500
+学习任务	xue xi ren wu	1500
+课堂练习	ke tang lian xi	1500
+课后作业	ke hou zuo ye	1500
+家长群	jia zhang qun	2000
+班级群	ban ji qun	1500
+# 常用短搭配
+药很苦	yao hen ku	1200
+一只小猫	yi zhi xiao mao	1200
+看看海	kan kan hai	2000
+吃完饭	chi wan fan	2000
+手机很旧	shou ji hen jiu	2000
 值得注意的是	zhi de zhu yi de shi	1500
 更重要的是	geng zhong yao de shi	1200
 值得一提的是	zhi de yi ti de shi	1000
@@ -839,3 +895,223 @@
 冰雪经济	bing xue jing ji	1000
 首发经济	shou fa jing ji	800
 具身智能	ju shen zhi neng	2000
+
+# 技术、学习、运动及日常词组；避免单独提高同音单字的权重。
+已知问题	yi zhi wen ti	2500
+已知条件	yi zhi tiao jian	2500
+已知信息	yi zhi xin xi	2500
+已知错误	yi zhi cuo wu	2500
+已知数据	yi zhi shu ju	2500
+已知数	yi zhi shu	2500
+已知函数	yi zhi han shu	2500
+问题反馈	wen ti fan kui	1500
+修复问题	xiu fu wen ti	1500
+排查问题	pai cha wen ti	1500
+复现步骤	fu xian bu zhou	1500
+运行日志	yun xing ri zhi	1500
+错误日志	cuo wu ri zhi	1500
+错误提示	cuo wu ti shi	1500
+恢复默认	hui fu mo ren	1500
+响应时间	xiang ying shi jian	1500
+按键延迟	an jian yan chi	1500
+用户词库	yong hu ci ku	1500
+导入词库	dao ru ci ku	1500
+扩充词库	kuo chong ci ku	1500
+自定义词库	zi ding yi ci ku	1500
+输入体验	shu ru ti yan	1500
+常用短语	chang yong duan yu	1500
+首选词	shou xuan ci	1500
+拼音简拼	pin yin jian pin	1500
+中英文混输	zhong ying wen hun shu	1500
+备份文件	bei fen wen jian	1500
+恢复备份	hui fu bei fen	1500
+本地存储	ben di cun chu	1500
+更新日志	geng xin ri zhi	1500
+处理速度	chu li su du	1500
+兼容性测试	jian rong xing ce shi	1500
+语言模型	yu yan mo xing	1500
+上下文窗口	shang xia wen chuang kou	1500
+多模态模型	duo mo tai mo xing	1500
+大模型推理	da mo xing tui li	1500
+训练语料	xun lian yu liao	1500
+提示词工程	ti shi ci gong cheng	1500
+知识检索	zhi shi jian suo	1500
+检索增强生成	jian suo zeng qiang sheng cheng	1500
+文字识别	wen zi shi bie	1500
+图像识别	tu xiang shi bie	1500
+图像生成	tu xiang sheng cheng	1500
+视频生成	shi pin sheng cheng	1500
+文本生成	wen ben sheng cheng	1500
+自动化工作流	zi dong hua gong zuo liu	1500
+本地模型	ben di mo xing	1500
+前端开发	qian duan kai fa	1500
+后端开发	hou duan kai fa	1500
+后端接口	hou duan jie kou	1500
+配置文件	pei zhi wen jian	1500
+代码仓库	dai ma cang ku	1500
+代码生成	dai ma sheng cheng	1500
+代码补全	dai ma bu quan	1500
+环境变量	huan jing bian liang	1500
+依赖项	yi lai xiang	1500
+单元测试	dan yuan ce shi	1500
+性能测试	xing neng ce shi	1500
+压力测试	ya li ce shi	1500
+测试报告	ce shi bao gao	1500
+交互设计	jiao hu she ji	1500
+界面设计	jie mian she ji	1500
+设计稿	she ji gao	1500
+源码分析	yuan ma fen xi	1500
+科学探究	ke xue tan jiu	1500
+项目式学习	xiang mu shi xue xi	1500
+跨学科学习	kua xue ke xue xi	1500
+学情分析	xue qing fen xi	1500
+课题研究	ke ti yan jiu	1500
+实验记录	shi yan ji lu	1500
+实验现象	shi yan xian xiang	1500
+实验结论	shi yan jie lun	1500
+探究活动	tan jiu huo dong	1500
+课后服务	ke hou fu wu	1500
+教研活动	jiao yan huo dong	1500
+教学课件	jiao xue ke jian	1500
+课件制作	ke jian zhi zuo	1500
+申报材料	shen bao cai liao	1500
+答辩现场	da bian xian chang	1500
+演示视频	yan shi shi pin	1500
+项目背景	xiang mu bei jing	1500
+项目汇报	xiang mu hui bao	1500
+汇报材料	hui bao cai liao	1500
+待办事项	dai ban shi xiang	1500
+工作总结	gong zuo zong jie	1500
+任务分工	ren wu fen gong	1500
+任务列表	ren wu lie biao	1500
+二段跳	er duan tiao	1500
+碰撞检测	peng zhuang jian ce	1500
+碰撞判定	peng zhuang pan ding	1500
+受击反馈	shou ji fan kui	1500
+技能冷却	ji neng leng que	1500
+掉帧	diao zhen	1050
+游戏引擎	you xi yin qing	1500
+倒挂金钩	dao gua jin gou	1500
+越位判罚	yue wei pan fa	1500
+重新试试	chong xin shi shi	1500
+继续优化	ji xu you hua	1500
+持续优化	chi xu you hua	1500
+进一步优化	jin yi bu you hua	1500
+
+# modern Chinese domain vocabulary
+# common spoken collocations
+跑这一趟	pao zhe yi tang	1600
+请多包涵	qing duo bao han	1800
+结一下账	jie yi xia zhang	1600
+刮起大风	gua qi da feng	1600
+订房	ding fang	1500
+订一间房	ding yi jian fang	1600
+改好	gai hao	1400
+同事	tong shi	1800
+下象棋	xia xiang qi	1500
+织围巾	zhi wei jin	1500
+挤脚	ji jiao	1500
+拿个	na ge	1500
+这道题	zhe dao ti	1600
+背完	bei wan	1400
+他的笔记	ta de bi ji	1500
+预约号	yu yue hao	1500
+一点电	yi dian dian	1500
+手心出汗	shou xin chu han	1500
+开心得	kai xin de	1400
+下午三点吧	xia wu san dian ba	1400
+钥匙没带	yao shi mei dai	1500
+蓝得像	lan de xiang	1500
+再炒	zai chao	1400
+雾特别大	wu te bie da	1500
+尺码合不合适	chi ma he bu he shi	1500
+带一箱	dai yi xiang	1400
+补上	bu shang	1400
+写什么	xie shen me	1400
+练习发音	lian xi fa yin	1500
+晚了	wan le	1400
+终点	zhong dian	1500
+开得	kai de	1400
+# reusable local structures for homophone disambiguation
+刮起了大风	gua qi le da feng	2200
+一间大床房	yi jian da chuang fang	2200
+晚上改好	wan shang gai hao	1800
+昨天请假	zuo tian qing jia	1800
+请了一天假	qing le yi tian jia	2000
+订了一间	ding le yi jian	2400
+同事帮我	tong shi bang wo	2200
+教弟弟	jiao di di	1800
+织了一条围巾	zhi le yi tiao wei jin	2000
+有点挤脚	you dian ji jiao	1800
+拿个新的	na ge xin de	1800
+这道数学题	zhe dao shu xue ti	1800
+单词背完	dan ci bei wan	1800
+还没背完	hai mei bei wan	2200
+拿体检报告	na ti jian bao gao	1800
+上午的号	shang wu de hao	1800
+明天上午的号	ming tian shang wu de hao	2400
+只剩一点电	zhi sheng yi dian dian	2000
+紧张得手心	jin zhang de shou xin	1800
+紧张得手心全是汗	jin zhang de shou xin quan shi han	2500
+手心全是汗	shou xin quan shi han	2300
+开心得跳	kai xin de tiao	1800
+三点吧	san dian ba	1800
+我爸	wo ba	1800
+她突然想起	ta tu ran xiang qi	2200
+想起钥匙没带	xiang qi yao shi mei dai	1800
+稍微有点辣	shao wei you dian la	2400
+带了一箱	dai le yi xiang	1800
+内容都补上	nei rong dou bu shang	1800
+具体写什么	ju ti xie shen me	1800
+去晚了	qu wan le	2400
+挺想她	ting xiang ta	1800
+排着很长的队	pai zhe hen chang de dui	1800
+冲到了终点	chong dao le zhong dian	2400
+会议开得	hui yi kai de	2400
+开得顺利	kai de shun li	2200
+智能体	zhi neng ti	1500
+模型微调	mo xing wei tiao	1500
+向量数据库	xiang liang shu ju ku	1500
+本地部署	ben di bu shu	1500
+小学科学	xiao xue ke xue	1500
+课堂观察	ke tang guan cha	1500
+教学反思	jiao xue fan si	1500
+教学评价	jiao xue ping jia	1500
+落地缓冲	luo di huan chong	1500
+游戏手感	you xi shou gan	1500
+帽子戏法	mao zi xi fa	1500
+点球大战	dian qiu da zhan	1500
+网络口碑	wang luo kou bei	1500
+情绪价值	qing xu jia zhi	1500
+精神内耗	jing shen nei hao	1500
+松弛感	song chi gan	1500
+有一说一	you yi shuo yi	1500
+真的假的	zhen de jia de	1500
+没绷住	mei beng zhu	1500
+持续改进	chi xu gai jin	1500
+解决方案	jie jue fang an	1500
+输入延迟	shu ru yan chi	1500
+自动纠错	zi dong jiu cuo	1500
+快捷指令	kuai jie zhi ling	1500
+系统偏好设置	xi tong pian hao she zhi	1500
+多端同步	duo duan tong bu	1500
+自动更新	zi dong geng xin	1500
+离线运行	li xian yun xing	1500
+人工智能助手	ren gong zhi neng zhu shou	1500
+代码审查	dai ma shen cha	1500
+开源项目	kai yuan xiang mu	1500
+项目结构	xiang mu jie gou	1500
+教学设计	jiao xue she ji	1500
+课堂互动	ke tang hu dong	1500
+参赛作品	can sai zuo pin	1500
+演示文稿	yan shi wen gao	1500
+文件共享	wen jian gong xiang	1500
+跑酷游戏	pao ku you xi	1500
+游戏帧率	you xi zhen lv	1500
+角色建模	jue se jian mo	1500
+角色动画	jue se dong hua	1500
+来得及	lai de ji	1500
+没来得及	mei lai de ji	1500
+晚点回复	wan dian hui fu	1500
+改天再聊	gai tian zai liao	1500
+提前通知	ti qian tong zhi	1500

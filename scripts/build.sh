@@ -65,11 +65,17 @@ for model in word_tri_lm.bin tag_lm.bin emb.bin masked_lm.bin assoc_lm.bin; do
         cp "Resources/$model" "$CONTENTS/Resources/$model"
     fi
 done
+if [ -f Resources/rerank.bin ]; then
+    cp Resources/rerank.bin "$CONTENTS/Resources/rerank.bin"
+fi
 if [ -f vendor/lm-corpus/README.md ]; then
     cp vendor/lm-corpus/README.md "$CONTENTS/Resources/LICENSE-lm-corpus.txt"
 fi
 if [ -f vendor/lm-corpus/lccc/NOTICE.md ]; then
     cp vendor/lm-corpus/lccc/NOTICE.md "$CONTENTS/Resources/LICENSE-lccc.txt"
+fi
+if [ -f vendor/lm-corpus/social/NOTICE.md ]; then
+    cp vendor/lm-corpus/social/NOTICE.md "$CONTENTS/Resources/NOTICE-social-corpus.txt"
 fi
 if [ -f vendor/extra-words/jieba/LICENSE ]; then
     cp vendor/extra-words/jieba/LICENSE "$CONTENTS/Resources/LICENSE-jieba.txt"
@@ -102,14 +108,37 @@ fi
 echo "==> Validating Info.plist"
 plutil -lint "$CONTENTS/Info.plist"
 
+# Files copied from Finder/GitHub can carry com.apple.FinderInfo or quarantine
+# metadata.  Such attributes make codesign reject an otherwise valid bundle.
+# Clear them from the assembled app only; source files in the repository remain
+# untouched.
+if command -v xattr >/dev/null 2>&1; then
+    xattr -cr "$APP"
+    # On some macOS file-provider volumes FinderInfo can remain on the bundle
+    # directory itself after recursive cleanup.  Remove the signing-blocking
+    # attribute explicitly as a second step.
+    xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
+fi
+
+# A file-provider volume may restore Finder metadata immediately after the
+# cleanup above. Stage through ditto's metadata-free mode before signing; this
+# also preserves the app path used by install.sh.
+CLEAN_APP="${TMPDIR:-/tmp}/Wind-clean-$$.app"
+rm -rf "$CLEAN_APP"
+ditto --noextattr --norsrc "$APP" "$CLEAN_APP"
+SIGN_APP="$CLEAN_APP"
+
 SIGN_ID="${PINYIN_SIGN_IDENTITY:-PinyinInput Local Code Signing}"
 if security find-identity -v -p codesigning 2>/dev/null | grep -qF "$SIGN_ID"; then
     echo "==> Signing with '$SIGN_ID'"
-    codesign --force --options runtime --sign "$SIGN_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" --timestamp=none "$APP"
+    codesign --force --options runtime --sign "$SIGN_ID" --keychain "$HOME/Library/Keychains/login.keychain-db" --timestamp=none "$SIGN_APP"
 else
     echo "==> Signing (ad-hoc; macOS may drop an ad-hoc signed input method from the input source registry)" >&2
-    codesign --force --sign - --timestamp=none "$APP"
+    codesign --force --sign - --timestamp=none "$SIGN_APP"
 fi
+codesign --verify --strict --verbose=2 "$SIGN_APP"
+rm -rf "$APP"
+mv "$SIGN_APP" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 
 echo "==> Bundle info"

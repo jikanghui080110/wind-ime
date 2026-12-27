@@ -9,5 +9,6 @@ vendor/lm-corpus/lccc/
 vendor/lm-corpus/leipzig/
 vendor/lm-corpus/tatoeba/
 vendor/lm-corpus/opencc/
+vendor/lm-corpus/social/
 __pycache__/
 *.pyc

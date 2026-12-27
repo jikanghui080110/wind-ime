@@ -86,6 +86,7 @@ LCCC = {
     "license_url": "https://opensource.org/licenses/MIT",
     "attribution": "THU CoAI, LCCC (CDial-GPT), MIT",
 }
+LCCC["url"] = os.environ.get("LCCC_URL", LCCC["url"])
 LCCC_DIR = os.path.join(DEST, "lccc")
 LCCC_RAW = os.path.join(LCCC_DIR, "lccc_base_train.jsonl.gz")
 LCCC_TEXT = os.path.join(LCCC_DIR, "lccc_base_500k.txt")
@@ -366,9 +367,15 @@ def fetch_lccc() -> None:
     if os.path.exists(LCCC_TEXT) and os.path.getsize(LCCC_TEXT) > 10_000_000:
         log(f"  already extracted: {LCCC_TEXT} ({os.path.getsize(LCCC_TEXT)} bytes)")
     else:
+        # Keep an interrupted archive resumable. curl_download's normal atomic mode
+        # leaves `<raw>.part`; promote that partial file before using curl -C -.
+        partial = LCCC_RAW + ".part"
+        if not os.path.exists(LCCC_RAW) and os.path.exists(partial):
+            os.replace(partial, LCCC_RAW)
+            log(f"  resumed partial archive: {LCCC_RAW} ({os.path.getsize(LCCC_RAW)} bytes)")
         if not os.path.exists(LCCC_RAW) or os.path.getsize(LCCC_RAW) < 100_000_000:
             log("  downloading raw conversational archive (~370 MB; transient after extraction)")
-            curl_download(LCCC["url"], LCCC_RAW, max_time=1800, retries=5)
+            curl_download(LCCC["url"], LCCC_RAW, resume=os.path.exists(LCCC_RAW), max_time=1800, retries=5)
         os.makedirs(LCCC_DIR, exist_ok=True)
         tmp = LCCC_TEXT + ".part"
         dialogues = turns = chars = 0

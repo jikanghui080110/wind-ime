@@ -54,6 +54,23 @@ public final class PinyinDictionary {
     public static let fileMagic: [UInt8] = Array("PYD1".utf8)
 
     public let syllables: Set<String>
+    /// Complete syllables indexed by the spelling left after one internal key is omitted.
+    private let syllablesByMissingLetter: [String: [String]]
+
+    private static func makeMissingLetterIndex(for syllables: Set<String>) -> [String: [String]] {
+        var matches: [String: [String]] = [:]
+        for syllable in syllables.sorted() where syllable.count >= 2 {
+            let letters = Array(syllable)
+            var shortened = Set<String>()
+            for i in letters.indices {
+                var fragment = letters
+                fragment.remove(at: i)
+                shortened.insert(String(fragment))
+            }
+            for fragment in shortened { matches[fragment, default: []].append(syllable) }
+        }
+        return matches
+    }
     let entries: [DictionaryEntry]                  // sorted by plain asc, weight desc
     private let initialsOrder: [Int]                // indices sorted by initials asc, weight desc
     /// plain key -> index into `entries` of the heaviest word with that reading (used by the sentence decoder).
@@ -87,6 +104,9 @@ public final class PinyinDictionary {
     /// Debug/feature-export hook: when set, sentence candidate generation invokes it with
     /// (feature vector, candidate text, heuristic score) for every pooled candidate.
     public var featureSink: (([Double], String, Double) -> Void)?
+    /// Offline diagnostics only. Reports the initial decoder paths and the complete
+    /// generated sentence pool before presentation truncation, without extracting features.
+    public var sentenceRecallSink: ((String, [String]) -> Void)?
     /// entry index -> embedding row (-1 when the word has no vector).
     let entryEmbeddingRows: [Int32]
     /// entry index -> POS tag id (UInt8.max when unknown).
@@ -172,7 +192,11 @@ public final class PinyinDictionary {
         }
         var rerank: [Float]? = nil
         let rerankURL = url.deletingLastPathComponent().appendingPathComponent("rerank.bin")
-        if ProcessInfo.processInfo.environment["PINYIN_RERANK"] != "0",
+        // The learned reranker is experimental: it improves a few legacy blind
+        // cases but currently adds substantial latency to long continuous input
+        // without a consistent gain on the independent/sealed sets.  Keep the
+        // model load opt-in until its performance is improved.
+        if ProcessInfo.processInfo.environment["PINYIN_RERANK"] == "1",
            FileManager.default.fileExists(atPath: rerankURL.path),
            let data = try? Data(contentsOf: rerankURL),
            data.count >= 8, Array(data.prefix(4)) == Array("RRK1".utf8) {
@@ -230,6 +254,7 @@ public final class PinyinDictionary {
             loaded.append(DictionaryEntry(word: word, plain: plain, seg: seg, initials: initials, weight: weight))
         }
         self.syllables = syls
+        self.syllablesByMissingLetter = Self.makeMissingLetterIndex(for: syls)
         self.entries = loaded
         // Alphabetical by initials; within the same initials keep heavier entries first.
         self.initialsOrder = loaded.indices
@@ -555,20 +580,7 @@ public final class PinyinDictionary {
         return offsets
     }
 
-    /// Queries candidates for a raw composition (letters a-z and optional `'`).
-    /// `choiceBonus` returns a log-space bonus for a candidate text the user picked for this exact
-    /// input before (see UserModel.choiceBonus); it is applied to sentence and word candidates.
-    /// `typoBonus` returns a discount for a letter substitution the user has picked a typo
-    /// repair for before (typed, intended: `b`,`h` after nibao → 你好); it lowers the typo penalty.
-    public func query(_ raw: String, boost: (String) -> Double = { _ in 1.0 },
-                      choiceBonus: (String) -> Double = { _ in 0.0 },
-                      typoBonus: (Character, Character) -> Double = { _, _ in 0.0 },
-                      userBigramBonus: (UInt32, UInt32) -> Double = { _, _ in 0.0 },
-                      userWordBigramBonus: (String, String) -> Double = { _, _ in 0.0 },
-                      learnedPhrases: [(text: String, count: Int)] = [],
-                      contextScalar: UInt32 = 0, contextPreviousScalar: UInt32 = 0,
-                      contextWordId: Int32 = -1, contextNgrams: Set<String> = [],
-                      limit: Int = 120, repairTypos: Bool = true, decodeCacheToken: Int? = nil) -> [Candidate] {
+    static func normalizedQuery(_ raw: String) -> String {
         var cleaned: [Character] = []
         for ch in raw.lowercased() where ch == "'" || (ch >= "a" && ch <= "z") {
             cleaned.append(ch)
@@ -595,7 +607,24 @@ public final class PinyinDictionary {
             normalized.append(c0)
             ci += 1
         }
-        let q = String(normalized)
+        return String(normalized)
+    }
+
+    /// Queries candidates for a raw composition (letters a-z and optional `'`).
+    /// `choiceBonus` returns a log-space bonus for a candidate text the user picked for this exact
+    /// input before (see UserModel.choiceBonus); it is applied to sentence and word candidates.
+    /// `typoBonus` returns a discount for a letter substitution the user has picked a typo
+    /// repair for before (typed, intended: `b`,`h` after nibao → 你好); it lowers the typo penalty.
+    public func query(_ raw: String, boost: (String) -> Double = { _ in 1.0 },
+                      choiceBonus: (String) -> Double = { _ in 0.0 },
+                      typoBonus: (Character, Character) -> Double = { _, _ in 0.0 },
+                      userBigramBonus: (UInt32, UInt32) -> Double = { _, _ in 0.0 },
+                      userWordBigramBonus: (String, String) -> Double = { _, _ in 0.0 },
+                      learnedPhrases: [(text: String, count: Int)] = [],
+                      contextScalar: UInt32 = 0, contextPreviousScalar: UInt32 = 0,
+                      contextWordId: Int32 = -1, contextNgrams: Set<String> = [],
+                      limit: Int = 120, repairTypos: Bool = true, decodeCacheToken: Int? = nil) -> [Candidate] {
+        let q = Self.normalizedQuery(raw)
         let letters = q.replacingOccurrences(of: "'", with: "")
         guard !letters.isEmpty else { return [] }
         let hasSeparator = q.contains("'")
@@ -739,12 +768,8 @@ public final class PinyinDictionary {
                                               contextWordId: contextWordId, contextNgrams: contextNgrams,
                                               cacheToken: decodeCacheToken)
 
-        // 4. Adjacent-key typo repair (相邻键纠错): try changing one letter to a QWERTY neighbour (or
-        //    swapping two adjacent neighbouring keys) so the input becomes valid pinyin again, and
-        //    let candidates from those repairs compete with a penalty. A repaired candidate is only
-        //    shown ahead of the literal reading when it scores strictly higher, so normal inputs are
-        //    never pushed down. Inputs that are still being typed (an unfinished trailing syllable
-        //    such as `nih`, with no literal reading yet) are left alone.
+        // 4. Typo repair: score a bounded set of one-key edits as alternative readings.
+        // Keep useful prefix completions and confident literal readings ahead of speculative fixes.
         if repairTypos, PinyinDictionary.typoRepairEnabled, !hasSeparator,
            letters.count >= 2, letters.count <= PinyinDictionary.typoMaxLetters {
             let literalPieces = bestSentencePieces(letters: letters, forcedBoundaries: forcedBoundaries)?.pieces ?? []
@@ -796,7 +821,12 @@ public final class PinyinDictionary {
                 var repaired: [Candidate] = []
                 var repairedSeen = Set(sentenceList.map(\.word))
                 let variantLimit = letters.count > 24 ? 12 : 32
-                for variant in typoVariants(letters, priorityOffsets: priorityOffsets, limit: variantLimit) {
+                let standardVariants = typoVariants(letters, priorityOffsets: priorityOffsets, limit: variantLimit)
+                // A complete literal syllable sequence could be intentional. Only try inserting
+                // a missing key if the literal spelling cannot be split into full syllables.
+                let insertionVariants = !segmentable && letters.count >= 5
+                    ? missingLetterVariants(letterChars, limit: letters.count > 24 ? 4 : 8) : []
+                for variant in standardVariants + insertionVariants {
                     // Learned adjacent-key slips of this user (e.g. b typed for h) shrink the penalty.
                     var learned = 0.0
                     let typedChars = Array(letters)
@@ -806,7 +836,8 @@ public final class PinyinDictionary {
                             learned += max(0.0, typoBonus(typedChars[i], variantChars[i]))
                         }
                     }
-                    let penalty = max(0.0, PinyinDictionary.typoPenalty - learned)
+                    let insertionCost = variantChars.count > typedChars.count ? 2.0 : 0.0
+                    let penalty = max(0.0, PinyinDictionary.typoPenalty + insertionCost - learned)
                     for candidate in sentenceCandidates(letters: variant, forcedBoundaries: [], wholeWordBonus: false,
                                                         userBigramBonus: userBigramBonus,
                                                         userWordBigramBonus: userWordBigramBonus,
@@ -919,6 +950,20 @@ public final class PinyinDictionary {
         var promotedWords: [Candidate] = []
         if !hasSeparator {
             let hasExactWord = ranked.contains { !$0.isAbbreviation && $0.plainKey == letters }
+            // An uncommon character can make a complete multi-syllable name lose
+            // to a weak split (e.g. 中山 + 山). Compare only sentence log scores;
+            // direct dictionary scores use a different scale. Keep contextual,
+            // learned, ambiguous and corrected readings in their usual order.
+            if hasExactWord, contextScalar == 0, contextWordId < 0, contextNgrams.isEmpty, learnedPhrases.isEmpty,
+               letters.utf8.count >= 7, let lead = sentenceList.first, lead.typoVariant == nil,
+               choiceBonus(lead.word) == 0,
+               let exact = ranked.first(where: { !$0.isAbbreviation && $0.plainKey == letters }),
+               exact.weight >= 800, exact.word != lead.word, exact.word.count >= 3,
+               exact.segKey.split(separator: "'").joined() == letters,
+               lead.score < -6.0 * Double(exact.word.count),
+               !ranked.contains(where: { !$0.isAbbreviation && $0.plainKey == letters && $0.word != exact.word }) {
+                promotedWords.append(exact)
+            }
             if !hasExactWord {
                 for candidate in ranked where !candidate.isAbbreviation
                     && candidate.plainKey.hasPrefix(letters)
@@ -997,6 +1042,58 @@ public final class PinyinDictionary {
             }.map(\.element)
         }
         return result
+    }
+
+    /// Runs the bounded typo-repair path and returns only repaired candidates. This is used by
+    /// an isolated dictionary instance on a serial background queue; it must not share the live
+    /// input method dictionary because sentencePathCache is mutable and intentionally unguarded.
+    public func deferredTypoRepairCandidates(for raw: String,
+                                             typoBonuses: [String: Double] = [:]) -> [Candidate] {
+        query(raw, typoBonus: { typed, intended in
+            typoBonuses["\(typed)\(intended)"] ?? 0
+        }, repairTypos: true, decodeCacheToken: nil).filter { $0.typoVariant != nil }
+    }
+
+    /// Locate a single broken syllable between two fully readable spans. This bounds the
+    /// search without trying all 26 keys at every position or repairing partial syllables by
+    /// appending a letter after the cursor.
+    private func missingLetterVariants(_ chars: [Character], limit: Int) -> [String] {
+        let count = chars.count
+        var prefix = [Bool](repeating: false, count: count + 1)
+        var suffix = prefix
+        prefix[0] = true
+        suffix[count] = true
+        for start in chars.indices where prefix[start] {
+            for end in (start + 1)...min(count, start + 6) {
+                if syllables.contains(String(chars[start..<end])) { prefix[end] = true }
+            }
+        }
+        for end in stride(from: count, through: 1, by: -1) where suffix[end] {
+            for start in max(0, end - 6)..<end {
+                if syllables.contains(String(chars[start..<end])) { suffix[start] = true }
+            }
+        }
+
+        var variants: [String: (weight: Int64, span: Int)] = [:]
+        for start in chars.indices where prefix[start] {
+            for end in (start + 1)...min(count, start + 5) where suffix[end] {
+                let fragment = String(chars[start..<end])
+                for syllable in syllablesByMissingLetter[fragment] ?? [] {
+                    if end == count, syllable.hasPrefix(fragment) { continue }
+                    let variant = String(chars[..<start]) + syllable + String(chars[end...])
+                    let weight = bestByPlain[variant].map { entries[$0].weight } ?? 0
+                    let span = end - start
+                    if span > (variants[variant]?.span ?? 0) { variants[variant] = (weight, span) }
+                }
+            }
+        }
+        return variants.keys.sorted { left, right in
+            let a = variants[left]!
+            let b = variants[right]!
+            if a.weight != b.weight { return a.weight > b.weight }
+            if a.span != b.span { return a.span > b.span }
+            return left < right
+        }.prefix(limit).map { $0 }
     }
 
     // MARK: - Adjacent-key typo repair (相邻键纠错)
