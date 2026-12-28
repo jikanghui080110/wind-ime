@@ -26,6 +26,8 @@ public enum EngineOutput: Equatable {
 /// Composition state machine: raw letters -> marked text + paged candidates -> committed word.
 public final class InputEngine {
     public static let pageSize = 9
+    public static let deferredTypoConsistencyEnabled =
+        ProcessInfo.processInfo.environment["PINYIN_DEFERRED_TYPO_CONSISTENCY"] == "1"
 
     private let dictionary: PinyinDictionary
     private let userModel: UserModel?
@@ -90,6 +92,8 @@ public final class InputEngine {
         candidates = []
         highlighted = 0
         pendingTypoRepair = false
+        explicitSelection = false
+        inputRevision += 1
         decodeSession = InputEngine.makeDecodeSession()
         dictionary.clearSentencePathCache()
     }
@@ -99,6 +103,12 @@ public final class InputEngine {
     /// candidate. This keeps typing responsive without losing the repair.
     private var pendingTypoRepair = false
     public var hasPendingTypoRepair: Bool { pendingTypoRepair }
+    private var explicitSelection = false
+    private var inputRevision = 0
+    private var contextRevision = 0
+    public var canRequestDeferredTypoRepair: Bool {
+        pendingTypoRepair && !(Self.deferredTypoConsistencyEnabled && explicitSelection)
+    }
     // Keep multi-variant typo decoding out of the 10–19 letter interactive
     // range, where it can multiply the cost of an otherwise normal query.
     // Short typo repairs still happen immediately; longer ones run on pause
@@ -143,7 +153,7 @@ public final class InputEngine {
 
         case .space:
             if raw.isEmpty { return .passThrough }
-            if pendingTypoRepair, highlighted == 0 {
+            if canRequestDeferredTypoRepair, !explicitSelection, highlighted == 0 {
                 pendingTypoRepair = false
                 refresh(repairTypos: true)
             }
@@ -171,28 +181,28 @@ public final class InputEngine {
         case .previousPage:
             if raw.isEmpty { return .passThrough }
             let target = max(0, page - 1)
-            highlighted = min(target * InputEngine.pageSize, max(0, candidates.count - 1))
+            navigate(to: target * InputEngine.pageSize)
             return .consumed
 
         case .nextPage:
             if raw.isEmpty { return .passThrough }
             let target = min(pageCount - 1, page + 1)
-            highlighted = min(target * InputEngine.pageSize, max(0, candidates.count - 1))
+            navigate(to: target * InputEngine.pageSize)
             return .consumed
 
         case .moveLeft:
             if raw.isEmpty { return .passThrough }
-            highlighted = max(0, highlighted - 1)
+            navigate(to: highlighted - 1)
             return .consumed
 
         case .moveRight:
             if raw.isEmpty { return .passThrough }
-            highlighted = min(max(0, candidates.count - 1), highlighted + 1)
+            navigate(to: highlighted + 1)
             return .consumed
 
         case .other:
             if raw.isEmpty { return .passThrough }
-            if pendingTypoRepair, highlighted == 0 {
+            if canRequestDeferredTypoRepair, !explicitSelection, highlighted == 0 {
                 pendingTypoRepair = false
                 refresh(repairTypos: true)
             }
@@ -204,25 +214,119 @@ public final class InputEngine {
         }
     }
 
+    private func navigate(to index: Int) {
+        let target = min(max(0, index), max(0, candidates.count - 1))
+        if target != highlighted { _ = highlightCandidate(at: target) }
+    }
+
+    /// A panel hover is explicit even when it points at the already-highlighted first item.
+    @discardableResult
+    public func highlightCandidate(at index: Int) -> Bool {
+        guard candidates.indices.contains(index) else { return false }
+        highlighted = index
+        explicitSelection = true
+        return true
+    }
+
+    /// A click commits the actual item, including index zero, without default Space reranking.
+    public func selectCandidate(at index: Int) -> EngineOutput {
+        guard candidates.indices.contains(index) else { return .passThrough }
+        let candidate = candidates[index]
+        return commit(candidate.word, chosen: candidate)
+    }
+
+    private struct RankingContext: Equatable {
+        let scalar: UInt32
+        let previousScalar: UInt32
+        let wordId: Int32
+        let ngrams: Set<String>
+        let choiceSuffix: String
+    }
+
+    public struct DeferredTypoRepairRequest {
+        fileprivate let raw: String
+        fileprivate let session: Int
+        fileprivate let inputRevision: Int
+        fileprivate let contextRevision: Int
+        fileprivate let userRevision: Int?
+        private let ranking: RankingContext?
+        private let snapshot: UserModel.QuerySnapshot?
+        private let completion: (key: String, text: String)?
+        private let typoBonuses: [String: Double]
+
+        fileprivate init(engine: InputEngine, now: Date) {
+            raw = engine.raw
+            session = engine.decodeSession
+            inputRevision = engine.inputRevision
+            contextRevision = engine.contextRevision
+            userRevision = engine.userModel?.rankingRevision
+            if InputEngine.deferredTypoConsistencyEnabled {
+                ranking = engine.rankingContext(at: now)
+                snapshot = engine.userModel?.querySnapshot(now: now)
+                completion = engine.userModel?.phraseCompletion(for: raw)
+                typoBonuses = [:]
+            } else {
+                ranking = nil
+                snapshot = nil
+                completion = nil
+                typoBonuses = engine.userModel?.typoBonusSnapshot() ?? [:]
+            }
+        }
+
+        /// No cache token or live engine/model access on the background queue.
+        public func decode(using dictionary: PinyinDictionary) -> [Candidate] {
+            guard let ranking else {
+                return dictionary.deferredTypoRepairCandidates(for: raw, typoBonuses: typoBonuses)
+            }
+            return InputEngine.rankedCandidates(dictionary: dictionary, raw: raw, context: ranking,
+                snapshot: snapshot, completion: completion, repairTypos: true, cacheToken: nil)
+        }
+
+        fileprivate func matchesRanking(of engine: InputEngine, now: Date) -> Bool {
+            ranking == engine.rankingContext(at: now)
+                && contextRevision == engine.contextRevision
+                && userRevision == engine.userModel?.rankingRevision
+        }
+    }
+
+    public func deferredTypoRepairRequest() -> DeferredTypoRepairRequest? {
+        guard isComposing, canRequestDeferredTypoRepair else { return nil }
+        return DeferredTypoRepairRequest(engine: self, now: Date())
+    }
+
+    @discardableResult
+    public func applyDeferredTypoRepair(_ decoded: [Candidate], from request: DeferredTypoRepairRequest) -> Bool {
+        guard isComposing, canRequestDeferredTypoRepair, raw == request.raw,
+              decodeSession == request.session, inputRevision == request.inputRevision else { return false }
+        guard Self.deferredTypoConsistencyEnabled else {
+            return applyDeferredTypoRepairCandidates(decoded, for: request.raw)
+        }
+        guard request.matchesRanking(of: self, now: Date()), !decoded.isEmpty, decoded != candidates else { return false }
+        // Use the complete ranking, not an insertion heuristic. Keep the live Space fallback
+        // armed: context or personalization can change again between display and commit.
+        candidates = decoded
+        highlighted = 0
+        return true
+    }
+
     /// Runs the deferred typo-repair query for a long composition (called after a short pause in
     /// InputController). Returns true when it changed the candidate list, so the UI can refresh.
     @discardableResult
     public func applyDeferredTypoRepair() -> Bool {
-        guard isComposing, pendingTypoRepair else { return false }
+        guard isComposing, canRequestDeferredTypoRepair else { return false }
+        // The synchronous refresh replaces the entire list, unlike the default worker merge.
+        // Leave an explicit selection in place instead of restoring its old numeric index.
+        guard !explicitSelection else { return false }
         pendingTypoRepair = false
         let previousTop = candidates.first?.word
-        let oldHighlight = highlighted
         refresh(repairTypos: true)
-        if oldHighlight != 0 {
-            highlighted = min(oldHighlight, max(0, candidates.count - 1))
-        }
         return candidates.first?.word != previousTop
     }
 
     /// Applies candidates produced by an isolated background dictionary for this exact
     /// composition. The caller must check its request generation before calling this method.
-    /// Repaired candidates are appended at the end of the first page so they are visible
-    /// without displacing the existing personalized candidate order.
+    /// Repairs follow the current top candidate so they remain visible without replacing its
+    /// personalized or context-aware priority.
     @discardableResult
     public func applyDeferredTypoRepairCandidates(_ repaired: [Candidate], for expectedRaw: String) -> Bool {
         guard isComposing, pendingTypoRepair, raw == expectedRaw else { return false }
@@ -235,11 +339,18 @@ public final class InputEngine {
         // Keep the synchronous commit fallback available. Worker candidates do not carry the
         // live engine's context and choice bonuses, so they must not suppress exact Space repair.
         guard !admitted.isEmpty else { return false }
-        // Worker scores do not include the live engine's user/context bonuses. Keep every
-        // existing candidate in its original order and place repairs after the visible page.
-        let insertionIndex = min(InputEngine.pageSize - 1, candidates.count)
+        // Worker scores do not include the live engine's user/context bonuses. Keep the current
+        // top candidate in place, then surface repairs before the remaining unpersonalized list.
+        let insertionIndex = min(1, candidates.count)
         candidates.insert(contentsOf: admitted, at: insertionIndex)
-        if candidates.count > 120 { candidates.removeLast(candidates.count - 120) }
+        if candidates.count > 120 {
+            // Reserve the last retained slot if insertion pushed the user's selection past it.
+            if let highlightedWord,
+               let selected = candidates.firstIndex(where: { $0.word == highlightedWord }), selected >= 120 {
+                candidates[119] = candidates[selected]
+            }
+            candidates.removeLast(candidates.count - 120)
+        }
         if let highlightedWord, let selected = candidates.firstIndex(where: { $0.word == highlightedWord }) {
             highlighted = selected
         } else {
@@ -298,6 +409,7 @@ public final class InputEngine {
 
     /// Drops all remembered context (sentence-local and document topic), e.g. on session change.
     public func clearContext() {
+        contextRevision += 1
         contextScalar = 0
         contextPreviousScalar = 0
         contextWordId = -1
@@ -312,6 +424,7 @@ public final class InputEngine {
     /// context), as punctuation does. The document topic cache survives so words and names
     /// already mentioned earlier in the same text field stay available to later clauses.
     public func breakSentenceContext() {
+        contextRevision += 1
         contextScalar = 0
         contextPreviousScalar = 0
         contextWordId = -1
@@ -384,6 +497,7 @@ public final class InputEngine {
     ///   contiguous CJK runs, regardless of trailing punctuation, so earlier terms keep helping
     ///   later clauses of the same field. If there is no CJK at all, everything is cleared.
     public func updateContext(before text: String) {
+        contextRevision += 1
         let runs = InputEngine.trimRuns(InputEngine.cjkRuns(in: text),
                                         maxChars: InputEngine.documentContextMaxCharacters)
         guard !runs.isEmpty else {
@@ -524,8 +638,7 @@ public final class InputEngine {
         }
     }
 
-    private func refresh(repairTypos: Bool = true) {
-        let now = Date()
+    private func rankingContext(at now: Date) -> RankingContext {
         let contextActive = contextStamp.map { now.timeIntervalSince($0) <= contextLifetime } ?? false
         let documentActive = documentStamp.map { now.timeIntervalSince($0) <= documentContextLifetime } ?? false
         let ctxScalar = contextActive ? contextScalar : 0
@@ -536,47 +649,138 @@ public final class InputEngine {
         // so once a word is committed in the new clause the topic cache resumes immediately.
         let ctxNgrams = contextActive && documentActive ? contextNgrams : []
         let ctxChoiceSuffix = contextActive && contextScalar != 0 ? contextSuffix(2) : ""
-        if let userModel {
-            let rawKey = raw
-            let letters = UserModel.normalize(rawKey)
+        return RankingContext(scalar: ctxScalar, previousScalar: ctxPrevScalar, wordId: ctxWord,
+                              ngrams: ctxNgrams, choiceSuffix: ctxChoiceSuffix)
+    }
+
+    private static func rankedCandidates(dictionary: PinyinDictionary, raw: String, context: RankingContext,
+                                         snapshot: UserModel.QuerySnapshot?, completion: (key: String, text: String)?,
+                                         repairTypos: Bool, cacheToken: Int?) -> [Candidate] {
+        var candidates: [Candidate]
+        if let snapshot {
+            let letters = UserModel.normalize(raw)
+            let contextChoiceKey = UserModel.contextChoiceKey(previousContextSuffix: context.choiceSuffix,
+                                                               normalizedRaw: letters)
+            // Query-scoped memoization only: dictionaries are local to this refresh call and
+            // discarded before returning, so user-model edits always affect the next refresh.
+            // Dictionary.query/Sentence call these closures repeatedly for the same words,
+            // character pairs and typo pairs during direct ranking and sentence decoding.
+            var boostCache: [String: Double] = [:]
+            var choiceCache: [String: Double] = [:]
+            var typoBonusCache: [String: Double] = [:]
+            var userBigramCache: [UInt64: Double] = [:]
             candidates = dictionary.query(
                 raw,
-                boost: { [weak userModel] word in userModel?.boost(for: word) ?? 1.0 },
-                choiceBonus: { [weak userModel] text in
-                    guard let userModel else { return 0 }
-                    var bonus = userModel.choiceBonus(raw: rawKey, text: text)
-                    if !ctxChoiceSuffix.isEmpty {
-                        bonus += userModel.contextChoiceBonus(previousContext: ctxChoiceSuffix,
-                                                              raw: rawKey, text: text)
-                    }
+                boost: { word in
+                    if let cached = boostCache[word] { return cached }
+                    let value = snapshot.boost(word)
+                    boostCache[word] = value
+                    return value
+                },
+                choiceBonus: { text in
+                    if let cached = choiceCache[text] { return cached }
+                    let bonus = snapshot.choiceBonus(normalizedRaw: letters, text: text)
+                        + snapshot.contextChoiceBonus(key: contextChoiceKey, text: text)
+                    choiceCache[text] = bonus
                     return bonus
                 },
-                typoBonus: { [weak userModel] typed, intended in userModel?.typoBonus(from: typed, to: intended) ?? 0 },
-                userBigramBonus: { [weak userModel] previous, next in userModel?.userBigramBonus(previous, next) ?? 0 },
-                userWordBigramBonus: { [weak userModel] previous, next in userModel?.wordPairBonus(previous: previous, next: next) ?? 0 },
-                learnedPhrases: userModel.phrases(forPinyin: letters),
-                contextScalar: ctxScalar, contextPreviousScalar: ctxPrevScalar, contextWordId: ctxWord,
-                contextNgrams: ctxNgrams,
+                typoBonus: { typed, intended in
+                    let key = "\(typed)\(intended)"
+                    if let cached = typoBonusCache[key] { return cached }
+                    let value = snapshot.typoBonus(typed, intended)
+                    typoBonusCache[key] = value
+                    return value
+                },
+                userBigramBonus: { previous, next in
+                    let key = (UInt64(previous) << 32) | UInt64(next)
+                    if let cached = userBigramCache[key] { return cached }
+                    let value = snapshot.userBigramBonus(previous, next)
+                    userBigramCache[key] = value
+                    return value
+                },
+                userWordBigramBonus: snapshot.wordPairBonus,
+                learnedPhrases: snapshot.phrases(normalizedRaw: letters),
+                contextScalar: context.scalar, contextPreviousScalar: context.previousScalar,
+                contextWordId: context.wordId, contextNgrams: context.ngrams,
                 repairTypos: repairTypos,
-                decodeCacheToken: decodeSession
+                decodeCacheToken: cacheToken
             )
         } else {
-            candidates = dictionary.query(raw, contextScalar: ctxScalar,
-                                          contextPreviousScalar: ctxPrevScalar, contextWordId: ctxWord,
-                                          contextNgrams: ctxNgrams,
+            candidates = dictionary.query(raw, contextScalar: context.scalar,
+                                          contextPreviousScalar: context.previousScalar, contextWordId: context.wordId,
+                                          contextNgrams: context.ngrams,
                                           repairTypos: repairTypos,
-                                          decodeCacheToken: decodeSession)
+                                          decodeCacheToken: cacheToken)
         }
         // Keep the default and the first eight shortcuts. Do not move an
         // existing candidate or turn an invalid input into an automatic commit.
-        if let userModel, !candidates.isEmpty, raw.utf8.count < 40,
-           let phrase = userModel.phraseCompletion(for: raw),
+        if let phrase = completion, !candidates.isEmpty, raw.utf8.count < 40,
            !candidates.contains(where: { $0.word == phrase.text }) {
             let completion = Candidate(word: phrase.text, plainKey: phrase.key,
                                        segKey: phrase.key, weight: 0,
                                        isAbbreviation: false, score: 0)
             candidates.insert(completion, at: min(InputEngine.pageSize - 1, candidates.count))
             if candidates.count > 120 { candidates.removeLast() }
+        }
+        return candidates
+    }
+
+    private func refresh(repairTypos: Bool = true) {
+        inputRevision += 1
+        explicitSelection = false
+        let context = rankingContext(at: Date())
+        if let userModel {
+            let normalizedRaw = UserModel.normalize(raw)
+            let contextChoiceKey = UserModel.contextChoiceKey(previousContextSuffix: context.choiceSuffix,
+                                                               normalizedRaw: normalizedRaw)
+            var boostCache: [String: Double] = [:]
+            var choiceCache: [String: Double] = [:]
+            var typoBonusCache: [String: Double] = [:]
+            var userBigramCache: [UInt64: Double] = [:]
+            candidates = dictionary.query(raw,
+                boost: { word in
+                    if let cached = boostCache[word] { return cached }
+                    let value = userModel.boost(for: word)
+                    boostCache[word] = value
+                    return value
+                },
+                choiceBonus: { text in
+                    if let cached = choiceCache[text] { return cached }
+                    let value = userModel.choiceBonus(normalizedRaw: normalizedRaw, text: text)
+                        + (contextChoiceKey.isEmpty ? 0 : userModel.contextChoiceBonus(key: contextChoiceKey, text: text))
+                    choiceCache[text] = value
+                    return value
+                },
+                typoBonus: { typed, intended in
+                    let key = "\(typed)\(intended)"
+                    if let cached = typoBonusCache[key] { return cached }
+                    let value = userModel.typoBonus(from: typed, to: intended)
+                    typoBonusCache[key] = value
+                    return value
+                },
+                userBigramBonus: { previous, next in
+                    let key = (UInt64(previous) << 32) | UInt64(next)
+                    if let cached = userBigramCache[key] { return cached }
+                    let value = userModel.userBigramBonus(previous, next)
+                    userBigramCache[key] = value
+                    return value
+                },
+                userWordBigramBonus: { userModel.wordPairBonus(previous: $0, next: $1) },
+                learnedPhrases: userModel.phrases(forPinyin: normalizedRaw),
+                contextScalar: context.scalar, contextPreviousScalar: context.previousScalar,
+                contextWordId: context.wordId, contextNgrams: context.ngrams,
+                repairTypos: repairTypos, decodeCacheToken: decodeSession)
+            if !candidates.isEmpty, raw.utf8.count < 40,
+               let phrase = userModel.phraseCompletion(for: raw),
+               !candidates.contains(where: { $0.word == phrase.text }) {
+                candidates.insert(Candidate(word: phrase.text, plainKey: phrase.key, segKey: phrase.key,
+                    weight: 0, isAbbreviation: false, score: 0), at: min(InputEngine.pageSize - 1, candidates.count))
+                if candidates.count > 120 { candidates.removeLast() }
+            }
+        } else {
+            candidates = dictionary.query(raw, contextScalar: context.scalar,
+                contextPreviousScalar: context.previousScalar, contextWordId: context.wordId,
+                contextNgrams: context.ngrams, repairTypos: repairTypos, decodeCacheToken: decodeSession)
         }
         highlighted = 0
     }

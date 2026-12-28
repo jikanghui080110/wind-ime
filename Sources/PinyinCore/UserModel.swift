@@ -4,6 +4,66 @@ import Foundation
 /// remembers which candidate was picked for a given raw pinyin spelling so that the same
 /// spelling offers that choice first next time ("active learning").
 public final class UserModel {
+    /// Immutable per-composition copy used by deferred decoding. It contains only the
+    /// ranking data the live query reads, so the worker never touches this mutable model.
+    struct QuerySnapshot {
+        private let counts: [String: Int]
+        private let choices: [String: [String: Int]]
+        private let lastChoice: [String: String]
+        private let phrases: [String: [String: Int]]
+        private let typos: [String: Int]
+        private let bigrams: [String: Int]
+        private let lastUsed: [String: Double]
+        private let wordBigrams: [String: [String: Int]]
+        private let contextChoices: [String: [String: Int]]
+        private let contextLastChoice: [String: String]
+        private let timestamp: Double
+
+        fileprivate init(model: UserModel, now: Date) {
+            counts = model.counts
+            choices = model.choices
+            lastChoice = model.lastChoice
+            phrases = model.phrases
+            typos = model.typos
+            bigrams = model.bigrams
+            lastUsed = model.lastUsed
+            wordBigrams = model.wordBigrams
+            contextChoices = model.contextChoices
+            contextLastChoice = model.contextLastChoice
+            timestamp = now.timeIntervalSince1970
+        }
+
+        func boost(_ word: String) -> Double {
+            UserModel.frequencyBoost(count: counts[word], stamp: lastUsed[word], now: timestamp)
+        }
+
+        func choiceBonus(normalizedRaw key: String, text: String) -> Double {
+            UserModel.selectionBonus(count: choices[key]?[text], isLast: lastChoice[key] == text)
+        }
+
+        func contextChoiceBonus(key: String, text: String) -> Double {
+            guard !key.isEmpty else { return 0 }
+            return min(12, UserModel.selectionBonus(count: contextChoices[key]?[text],
+                                                     isLast: contextLastChoice[key] == text))
+        }
+
+        func typoBonus(_ typed: Character, _ intended: Character) -> Double {
+            UserModel.typoDiscount(count: typos["\(typed)\(intended)"])
+        }
+
+        func userBigramBonus(_ previous: UInt32, _ next: UInt32) -> Double {
+            UserModel.characterPairBonus(previous, next, counts: bigrams)
+        }
+
+        func wordPairBonus(_ previous: String, _ next: String) -> Double {
+            UserModel.wordPairScore(count: wordBigrams[previous]?[next])
+        }
+
+        func phrases(normalizedRaw key: String) -> [(text: String, count: Int)] {
+            UserModel.sortedPhrases(phrases[key])
+        }
+    }
+
     public static var defaultURL: URL {
         if let override = ProcessInfo.processInfo.environment["PINYIN_USER_MODEL_PATH"], !override.isEmpty {
             return URL(fileURLWithPath: override)
@@ -93,6 +153,7 @@ public final class UserModel {
     private var contextLastChoice: [String: String] = [:]
     private var saveWork: DispatchWorkItem?
     private let saveDelay: TimeInterval
+    private(set) var rankingRevision = 0
 
     public init(url: URL? = UserModel.defaultURL, saveDelay: TimeInterval = 1.5) {
         self.url = url
@@ -128,10 +189,14 @@ public final class UserModel {
     /// plus a recency bonus that decays with a one-week time constant (dynamic frequency
     /// adjustment: recently used words rank higher even before their count dominates).
     public func boost(for word: String) -> Double {
-        guard let n = counts[word], n > 0 else { return 1.0 }
+        Self.frequencyBoost(count: counts[word], stamp: lastUsed[word], now: Date().timeIntervalSince1970)
+    }
+
+    private static func frequencyBoost(count: Int?, stamp: Double?, now: Double) -> Double {
+        guard let n = count, n > 0 else { return 1.0 }
         let frequency = 1.0 + 0.3 * log(1.0 + Double(n))
-        guard let stamp = lastUsed[word], stamp > 0 else { return frequency }
-        let age = Date().timeIntervalSince1970 - stamp
+        guard let stamp, stamp > 0 else { return frequency }
+        let age = now - stamp
         guard age >= 0 else { return frequency }
         let recency = exp(-age / (7 * 24 * 3600))
         return frequency * (1.0 + 0.4 * recency)
@@ -170,8 +235,12 @@ public final class UserModel {
 
     /// Log-space bonus for a character pair that appears in the user's committed text.
     public func userBigramBonus(_ previous: UInt32, _ next: UInt32) -> Double {
+        Self.characterPairBonus(previous, next, counts: bigrams)
+    }
+
+    private static func characterPairBonus(_ previous: UInt32, _ next: UInt32, counts: [String: Int]) -> Double {
         guard previous >= 0x3400, previous <= 0x9FFF, next >= 0x3400, next <= 0x9FFF else { return 0 }
-        guard let n = bigrams[UserModel.bigramKey(previous, next)], n > 0 else { return 0 }
+        guard let n = counts[bigramKey(previous, next)], n > 0 else { return 0 }
         return min(10.0, 4.5 * log(1.0 + Double(n)))
     }
 
@@ -197,7 +266,11 @@ public final class UserModel {
     /// saturating at 5.0). This keeps habitual personal phrases strong while reducing the
     /// one-shot counterfactual harm measured in Tools/eval_adaptation.py.
     public func wordPairBonus(previous: String, next: String) -> Double {
-        guard !wordBigrams.isEmpty, let n = wordBigrams[previous]?[next], n > 0 else { return 0 }
+        Self.wordPairScore(count: wordBigrams[previous]?[next])
+    }
+
+    private static func wordPairScore(count: Int?) -> Double {
+        guard let n = count, n > 0 else { return 0 }
         let count = Double(n)
         return min(5.0, 1.0 * log(1.0 + count) + 1.2 * log(max(1.0, count)))
     }
@@ -297,11 +370,18 @@ public final class UserModel {
     /// so one selection (≈2.8) is already enough to overcome a typical homophone gap (~2) and
     /// flipping back simply means picking the other candidate once.
     public func choiceBonus(raw: String, text: String) -> Double {
-        let key = UserModel.normalize(raw)
-        guard let n = choices[key]?[text], n > 0 else { return 0 }
-        var bonus = 4.0 * log(1.0 + Double(n))
-        if lastChoice[key] == text { bonus += 0.5 }
-        return bonus
+        choiceBonus(normalizedRaw: UserModel.normalize(raw), text: text)
+    }
+
+    /// Same as `choiceBonus(raw:text:)` when the caller already normalized the raw input once
+    /// for the current query (avoids repeating the allocation per candidate).
+    func choiceBonus(normalizedRaw key: String, text: String) -> Double {
+        Self.selectionBonus(count: choices[key]?[text], isLast: lastChoice[key] == text)
+    }
+
+    private static func selectionBonus(count: Int?, isLast: Bool) -> Double {
+        guard let n = count, n > 0 else { return 0 }
+        return 4.0 * log(1.0 + Double(n)) + (isLast ? 0.5 : 0.0)
     }
 
     public func choiceCount(raw: String, text: String) -> Int {
@@ -319,8 +399,13 @@ public final class UserModel {
     }
 
     private static func contextChoiceKey(previousContext: String, raw: String) -> String {
-        let suffix = contextSuffix(previousContext)
-        let key = normalize(raw)
+        contextChoiceKey(previousContextSuffix: contextSuffix(previousContext),
+                         normalizedRaw: normalize(raw))
+    }
+
+    /// Builds the context-choice key from an already extracted context suffix and normalized raw
+    /// input, so a query can compute it once instead of per candidate.
+    static func contextChoiceKey(previousContextSuffix suffix: String, normalizedRaw key: String) -> String {
         guard !suffix.isEmpty, !key.isEmpty else { return "" }
         return suffix + "\u{1F}" + key
     }
@@ -344,10 +429,12 @@ public final class UserModel {
     /// Log-space bonus for a candidate picked before for this pinyin *in this context*.
     public func contextChoiceBonus(previousContext: String, raw: String, text: String) -> Double {
         let key = UserModel.contextChoiceKey(previousContext: previousContext, raw: raw)
-        guard !key.isEmpty, let n = contextChoices[key]?[text], n > 0 else { return 0 }
-        var bonus = 4.0 * log(1.0 + Double(n))
-        if contextLastChoice[key] == text { bonus += 0.5 }
-        return min(12.0, bonus)
+        return contextChoiceBonus(key: key, text: text)
+    }
+
+    func contextChoiceBonus(key: String, text: String) -> Double {
+        guard !key.isEmpty else { return 0 }
+        return min(12.0, Self.selectionBonus(count: contextChoices[key]?[text], isLast: contextLastChoice[key] == text))
     }
 
     public func contextChoiceCount(previousContext: String, raw: String, text: String) -> Int {
@@ -370,7 +457,11 @@ public final class UserModel {
     /// Learned phrases for this full pinyin spelling, most-built first.
     public func phrases(forPinyin pinyin: String) -> [(text: String, count: Int)] {
         let key = UserModel.normalize(pinyin)
-        guard let map = phrases[key] else { return [] }
+        return Self.sortedPhrases(phrases[key])
+    }
+
+    private static func sortedPhrases(_ phrases: [String: Int]?) -> [(text: String, count: Int)] {
+        guard let map = phrases else { return [] }
         return map.sorted { a, b in a.value != b.value ? a.value > b.value : a.key < b.key }
             .map { (text: $0.key, count: $0.value) }
     }
@@ -398,7 +489,11 @@ public final class UserModel {
     /// Log-space discount for the typo penalty when the user has confirmed this slip before.
     /// One confirmation ≈ 0.8, saturating at 3.0.
     public func typoBonus(from typed: Character, to intended: Character) -> Double {
-        guard let n = typos["\(typed)\(intended)"], n > 0 else { return 0 }
+        Self.typoDiscount(count: typos["\(typed)\(intended)"])
+    }
+
+    private static func typoDiscount(count: Int?) -> Double {
+        guard let n = count, n > 0 else { return 0 }
         return min(3.0, 1.2 * log(1.0 + Double(n)))
     }
 
@@ -408,11 +503,16 @@ public final class UserModel {
         typos.mapValues { min(3.0, 1.2 * log(1.0 + Double($0))) }
     }
 
+    func querySnapshot(now: Date) -> QuerySnapshot {
+        QuerySnapshot(model: self, now: now)
+    }
+
     public func typoCount(from typed: Character, to intended: Character) -> Int {
         typos["\(typed)\(intended)"] ?? 0
     }
 
     private func scheduleSave() {
+        rankingRevision += 1
         guard url != nil else { return }
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.save() }

@@ -47,35 +47,33 @@ enum Shared {
 
     /// The controller that last populated the shared candidate panel.
     static weak var panelOwner: InputController?
-
-    private static var candidatesPanel: IMKCandidates?
+    /// Token ownership survives weak-reference teardown during controller deinitialization.
+    private static var panelOwnership = CandidatePanelOwnership()
 
     /// The single, lazily created candidate window shared by all controllers.
-    static var candidates: IMKCandidates? {
-        if let existing = candidatesPanel { return existing }
-        guard let server else { return nil }
-        guard let panel = IMKCandidates(
-            server: server,
-            panelType: IMKCandidatePanelType(kIMKSingleRowSteppingCandidatePanel),
-            styleType: IMKStyleType(kIMKMain)
-        ) else {
-            NSLog("Wind: could not create the candidate panel")
-            return nil
-        }
-        let font = NSFont(name: "PingFangSC-Regular", size: 18) ?? NSFont.systemFont(ofSize: 18)
-        panel.setAttributes([
-            NSAttributedString.Key.font: font,
-            // Route key events to the controller first; unhandled events then reach the app.
-            IMKCandidatesSendServerKeyEventFirst: true,
-        ])
-        // We handle Return / Enter ourselves, so the panel must not dismiss or select on them.
-        panel.setDismissesAutomatically(false)
-        candidatesPanel = panel
-        return panel
+    static let candidates = CandidatePanel()
+
+    static func claimCandidates(owner: InputController) {
+        panelOwner = owner
+        panelOwnership.claim(owner.panelOwnershipToken)
     }
 
+    /// Hides the shared panel only when `owner` currently owns it. A non-owning controller
+    /// (e.g. one whose unfocused client window is closing) must not dismiss another client's
+    /// candidate panel. The token remains available even after the weak controller reference
+    /// has been cleared during deinitialization.
+    static func hideCandidates(owner: InputController) {
+        guard panelOwnership.release(owner.panelOwnershipToken) else { return }
+        panelOwner = nil
+        candidates.hide()
+    }
+
+    /// Process-wide dismissal for a confirmed global switch, such as new controller activation.
+    /// Clears ownership regardless of which controller currently owns the shared panel.
     static func hideCandidates() {
-        candidatesPanel?.hide()
+        panelOwner = nil
+        panelOwnership.releaseAll()
+        candidates.hide()
     }
 
     /// Persist the user model if anything was recorded since the last flush.

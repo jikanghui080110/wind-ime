@@ -5,13 +5,26 @@ import os
 
 private let windDebugLogger = Logger(subsystem: "local.pinyininput.Wind", category: "debug")
 
-/// Performs only dictionary decoding off the main thread. Its dictionary is private to this
-/// serial queue because PinyinDictionary owns a mutable, unguarded sentence-path cache.
+/// Opt-in debug logging policy, read once when the process starts. The previous trigger
+/// (`/tmp/wind-debug` existing) was removed because /tmp is world-writable: any local user could
+/// create it and cause .public unified-log entries to record the user's typed text.
+private enum WindDebugLog {
+    static let isEnabled: Bool = ProcessInfo.processInfo.environment["PINYIN_DEBUG_LOG"] == "1"
+}
+
+/// Performs only dictionary decoding off the main thread using the process-wide Shared.dictionary.
+///
+/// Thread-safety invariant (must stay true if this code is changed):
+/// - PinyinDictionary model tables are immutable after loading.
+/// - The request decodes without reading or writing `sentencePathCache`. Diagnostic sinks must
+///   remain nil on Shared.dictionary while the worker runs.
+/// - Mutable UserModel state is never touched here; the request captures values on the main thread.
+/// - The serial queue bounds background CPU/memory use to one repair decode at a time, and stale
+///   queued work is skipped before decoding starts.
 private enum DeferredTypoRepairWorker {
     private static let queue = DispatchQueue(label: "local.pinyininput.Wind.deferred-typo", qos: .userInitiated)
     private static let tokenLock = NSLock()
     private static var latestGeneration: [UUID: Int] = [:]
-    private static var dictionary: PinyinDictionary?
 
     static func invalidate(owner: UUID, generation: Int) {
         tokenLock.lock()
@@ -25,18 +38,15 @@ private enum DeferredTypoRepairWorker {
         tokenLock.unlock()
     }
 
-    static func repair(owner: UUID, generation: Int, raw: String, dictionaryURL: URL, typoBonuses: [String: Double],
-                       completion: @escaping ([Candidate]) -> Void) {
+    static func repair(owner: UUID, generation: Int, request: InputEngine.DeferredTypoRepairRequest,
+                       dictionary: PinyinDictionary, completion: @escaping ([Candidate]) -> Void) {
         invalidate(owner: owner, generation: generation)
         queue.async {
             tokenLock.lock()
             let isCurrent = latestGeneration[owner] == generation
             tokenLock.unlock()
             guard isCurrent else { return }
-            if dictionary == nil {
-                dictionary = try? PinyinDictionary(contentsOf: dictionaryURL)
-            }
-            let candidates = dictionary?.deferredTypoRepairCandidates(for: raw, typoBonuses: typoBonuses) ?? []
+            let candidates = request.decode(using: dictionary)
             DispatchQueue.main.async {
                 tokenLock.lock()
                 let isCurrent = latestGeneration[owner] == generation
@@ -49,19 +59,59 @@ private enum DeferredTypoRepairWorker {
 
 /// One instance per text client (created by IMKServer). Owns the composition engine for that client.
 final class InputController: IMKInputController {
+    private static weak var activeController: InputController?
     private let engine = InputEngine(dictionary: Shared.dictionary, userModel: Shared.userModel)
+    let panelOwnershipToken = UUID()
     private var punctuation = PunctuationConverter()
     private var typoRepairGeneration = 0
     private let typoRepairOwner = UUID()
-    /// Ignore IMKCandidates selection callbacks caused by our own programmatic panel sync.
-    private var isSyncingCandidates = false
+    /// Minted on every render, including a redraw with the same candidate texts.
+    private var candidatePresentation: UUID?
 
-    /// Diagnostics are written to the unified log only while the file /tmp/wind-debug exists.
+    /// Logs non-sensitive metadata only. Sensitive text (typed characters, raw pinyin, candidate
+    /// words, client bundle ids) must use the structured `log...` helpers with `privacy: .private`
+    /// or be omitted; public fields are limited to metadata such as key codes, command types,
+    /// counts and highlight indices. Disabled unless PINYIN_DEBUG_LOG=1 at process start.
     private func debugLog(_ message: @autoclosure () -> String) {
-        if FileManager.default.fileExists(atPath: "/tmp/wind-debug") {
-            let text = message()
-            windDebugLogger.log("Wind[dbg]: \(text, privacy: .public)")
+        guard WindDebugLog.isEnabled else { return }
+        let text = message()
+        windDebugLogger.log("Wind[dbg]: \(text, privacy: .public)")
+    }
+
+    private static func commandKind(_ command: KeyCommand) -> String {
+        switch command {
+        case .letter: return "letter"
+        case .separator: return "separator"
+        case .backspace: return "backspace"
+        case .space: return "space"
+        case .enter: return "enter"
+        case .escape: return "escape"
+        case .digit: return "digit"
+        case .previousPage: return "previousPage"
+        case .nextPage: return "nextPage"
+        case .moveLeft: return "moveLeft"
+        case .moveRight: return "moveRight"
+        case .other: return "other"
         }
+    }
+
+    private static func outputKind(_ output: EngineOutput) -> String {
+        switch output {
+        case .consumed: return "consumed"
+        case .commit: return "commit"
+        case .commitThenPassThrough: return "commitThenPassThrough"
+        case .passThrough: return "passThrough"
+        }
+    }
+
+    private func logKeyEvent(_ event: NSEvent, clientID: String) {
+        guard WindDebugLog.isEnabled else { return }
+        windDebugLogger.log("Wind[dbg]: keyDown keyCode=\(event.keyCode, privacy: .public) chars=\(event.characters ?? "nil", privacy: .private) ignor=\(event.charactersIgnoringModifiers ?? "nil", privacy: .private) flags=\(event.modifierFlags.rawValue, privacy: .public) client=\(clientID, privacy: .private) composing=\(self.engine.isComposing, privacy: .public)")
+    }
+
+    private func logEngineOutput(_ command: KeyCommand, _ output: EngineOutput) {
+        guard WindDebugLog.isEnabled else { return }
+        windDebugLogger.log("Wind[dbg]: command=\(Self.commandKind(command), privacy: .public) outputKind=\(Self.outputKind(output), privacy: .public) output=\(String(describing: output), privacy: .private) raw=\(self.engine.raw, privacy: .private) top=\(self.engine.candidates.first?.word ?? "-", privacy: .private) candidateCount=\(self.engine.candidates.count, privacy: .public) highlighted=\(self.engine.highlighted, privacy: .public)")
     }
 
     // MARK: - Key events
@@ -70,7 +120,7 @@ final class InputController: IMKInputController {
         guard let event, event.type == .keyDown else { return false }
         invalidateDeferredTypoRepair()
 
-        debugLog("keyDown keyCode=\(event.keyCode) chars=[\(event.characters ?? "nil")] ignor=[\(event.charactersIgnoringModifiers ?? "nil")] flags=\(event.modifierFlags.rawValue) client=\(textInput(from: sender)?.bundleIdentifier() ?? "?") composing=\(engine.isComposing)")
+        logKeyEvent(event, clientID: textInput(from: sender)?.bundleIdentifier() ?? "?")
 
         // Leave menu / system shortcuts (⌘, ⌃, ⌥) untouched for the application.
         let flags = event.modifierFlags
@@ -109,13 +159,13 @@ final class InputController: IMKInputController {
         }
 
         let output = engine.handle(command)
-        debugLog("command=\(command) output=\(output) raw=[\(engine.raw)] top=[\(engine.candidates.first?.word ?? "-")]")
+        logEngineOutput(command, output)
         switch output {
         case .passThrough:
             return false
         case .consumed:
             syncUI(client: sender)
-            if engine.hasPendingTypoRepair {
+            if engine.canRequestDeferredTypoRepair {
                 scheduleDeferredTypoRepair()
             } else {
                 invalidateDeferredTypoRepair()
@@ -211,16 +261,22 @@ final class InputController: IMKInputController {
         let raw = engine.raw
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self, self.typoRepairGeneration == generation,
-                  self.engine.isComposing, self.engine.hasPendingTypoRepair,
-                  self.engine.raw == raw,
-                  let url = Bundle.main.url(forResource: "dict", withExtension: "bin") else { return }
-            let typoBonuses = Shared.userModel.typoBonusSnapshot()
+                  Self.activeController == nil || Self.activeController === self,
+                  self.engine.isComposing, self.engine.canRequestDeferredTypoRepair,
+                  self.engine.raw == raw else { return }
+            // The worker shares Shared.dictionary and may only read immutable model tables.
+            // If diagnostic sinks were installed on the dictionary (offline CLI tools only),
+            // skip the background path; Space still runs the synchronous repair fallback.
+            guard Shared.dictionary.featureSink == nil,
+                  Shared.dictionary.sentenceRecallSink == nil else { return }
+            guard let request = self.engine.deferredTypoRepairRequest() else { return }
             DeferredTypoRepairWorker.repair(owner: self.typoRepairOwner, generation: generation,
-                                             raw: raw, dictionaryURL: url, typoBonuses: typoBonuses) { [weak self] repaired in
+                                            request: request, dictionary: Shared.dictionary) { [weak self] repaired in
                 guard let self, self.typoRepairGeneration == generation,
-                      self.engine.isComposing, self.engine.hasPendingTypoRepair,
+                      Self.activeController == nil || Self.activeController === self,
+                      self.engine.isComposing, Shared.panelOwner == nil || Shared.panelOwner === self,
                       self.engine.raw == raw else { return }
-                if self.engine.applyDeferredTypoRepairCandidates(repaired, for: raw) {
+                if self.engine.applyDeferredTypoRepair(repaired, from: request) {
                     self.syncUI(client: self.client())
                 }
             }
@@ -239,6 +295,8 @@ final class InputController: IMKInputController {
 
     /// Mirrors the engine state into the client's marked text and the candidate panel.
     private func syncUI(client sender: Any!) {
+        let presentation = UUID()
+        candidatePresentation = presentation
         let textInput = self.textInput(from: sender)
         let noRange = NSRange(location: NSNotFound, length: 0)
         if engine.isComposing {
@@ -248,40 +306,42 @@ final class InputController: IMKInputController {
                 selectionRange: NSRange(location: (marked as NSString).length, length: 0),
                 replacementRange: noRange
             )
+            guard candidatePresentation == presentation else { return }
             let page = engine.pageCandidates
             if page.isEmpty {
                 hideCandidates()   // marked text still shows the raw input
             } else {
-                showCandidates(page)
+                showCandidates(page, for: presentation, client: textInput)
             }
         } else {
             textInput?.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: noRange)
-            hideCandidates()
+            if candidatePresentation == presentation { hideCandidates() }
         }
     }
 
-    private func showCandidates(_ page: [Candidate]) {
-        guard let panel = Shared.candidates else { return }
-        Shared.panelOwner = self
-        let words = page.map(\.word)
-        // Capture the engine highlight before touching IMKCandidates: setCandidateData/show can
-        // synchronously report selectionChanged with the panel's old first item, which must not
-        // reset the engine's highlight (otherwise ←/→ navigation snaps back to the first item).
-        let index = engine.highlightedInPage
-        isSyncingCandidates = true
-        panel.setCandidateData(words)
-        panel.show(IMKCandidatesLocationHint(kIMKLocateCandidatesBelowHint))
-        if words.indices.contains(index) {
-            let identifier = panel.candidateStringIdentifier(words[index])
-            _ = panel.selectCandidate(withIdentifier: identifier)
+    private func showCandidates(_ page: [Candidate], for presentation: UUID, client: IMKTextInput?) {
+        guard Self.activeController === self, let client else {
+            hideCandidates()
+            return
         }
-        isSyncingCandidates = false
-        debugLog("showCandidates highlighted=\(engine.highlighted) index=\(index)")
+        var anchor = NSRect.zero
+        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &anchor)
+        // Client queries can call back into the controller. Do not replace a newer presentation.
+        guard candidatePresentation == presentation, Self.activeController === self,
+              engine.isComposing else { return }
+        let panel = Shared.candidates
+        Shared.claimCandidates(owner: self)
+        panel.show(words: page.map(\.word), highlighted: engine.highlightedInPage, anchor: anchor,
+                   onHover: { [weak self] index in self?.hoverCandidate(at: index, in: presentation) },
+                   onClick: { [weak self] index in
+                       self?.clickCandidate(at: index, in: presentation, client: client)
+                   })
+        debugLog("showCandidates highlighted=\(engine.highlighted) index=\(engine.highlightedInPage)")
     }
 
     private func hideCandidates() {
-        if Shared.panelOwner === self { Shared.panelOwner = nil }
-        Shared.hideCandidates()
+        candidatePresentation = nil
+        Shared.hideCandidates(owner: self)
     }
 
     /// Inserts a finished word into the client and tears down the composition UI.
@@ -306,82 +366,55 @@ final class InputController: IMKInputController {
         return client()
     }
 
-    /// Moves the engine's highlight to an absolute candidate index inside the current page
-    /// using only the engine's public key commands.
-    private func moveHighlight(to target: Int) {
-        let last = max(0, engine.candidates.count - 1)
-        let clamped = min(max(0, target), last)
-        if engine.highlighted < clamped {
-            for _ in engine.highlighted..<clamped {
-                guard case .consumed = engine.handle(.moveRight) else { break }
-            }
-        } else if engine.highlighted > clamped {
-            for _ in clamped..<engine.highlighted {
-                guard case .consumed = engine.handle(.moveLeft) else { break }
-            }
-        }
-    }
-
     // MARK: - Candidate panel callbacks (mouse)
 
-    /// Called when the user clicks a candidate in the panel.
-    override func candidateSelected(_ candidateString: NSAttributedString!) {
-        if Shared.panelOwner !== self, let owner = Shared.panelOwner {
-            owner.candidateSelected(candidateString)
-            return
-        }
-        guard engine.isComposing else {
-            hideCandidates()
-            return
-        }
-        let page = engine.pageCandidates
-        let selected = candidateString?.string ?? ""
-        if let index = page.firstIndex(where: { $0.word == selected }) {
-            // Drive the engine so the choice is committed and recorded in the user model.
-            moveHighlight(to: engine.page * InputEngine.pageSize + index)
-            if case .commit(let word) = engine.handle(.space) {
-                commitWord(word, to: client())
-            }
-        } else if !selected.isEmpty {
-            // The panel reported a string that is not on the current page; commit it as-is.
-            Shared.userModel.record(selected)
-            engine.reset()
-            commitWord(selected, to: client())
-        } else if case .commit(let word) = engine.handle(.space) {
-            commitWord(word, to: client())
-        }
-        hideCandidates()
+    // IMK supplies only text here: it cannot prove the display, client, or input round that
+    // originated the callback, or distinguish a programmatic selection change from a hover.
+    // Wind's panel instead delivers events from its own cells, scoped to a single presentation.
+    override func candidateSelected(_ candidateString: NSAttributedString!) {}
+    override func candidateSelectionChanged(_ candidateString: NSAttributedString!) {}
+
+    private func engineIndex(for index: Int, in presentation: UUID) -> Int? {
+        guard candidatePresentation == presentation, Self.activeController === self,
+              Shared.panelOwner === self, engine.isComposing,
+              engine.pageCandidates.indices.contains(index) else { return nil }
+        return engine.page * InputEngine.pageSize + index
     }
 
-    /// Called when the hovered candidate in the panel changes, so Space commits what the user pointed at.
-    override func candidateSelectionChanged(_ candidateString: NSAttributedString!) {
-        if isSyncingCandidates {
-            debugLog("candidateSelectionChanged ignored during panel sync")
-            return
+    private func hoverCandidate(at index: Int, in presentation: UUID) {
+        guard let absoluteIndex = engineIndex(for: index, in: presentation) else { return }
+        if engine.highlightCandidate(at: absoluteIndex) {
+            invalidateDeferredTypoRepair()
+            Shared.candidates.highlight(index)
         }
-        if Shared.panelOwner !== self, let owner = Shared.panelOwner {
-            owner.candidateSelectionChanged(candidateString)
-            return
-        }
-        guard engine.isComposing, let selected = candidateString?.string else { return }
-        let page = engine.pageCandidates
-        guard let index = page.firstIndex(where: { $0.word == selected }) else { return }
-        moveHighlight(to: engine.page * InputEngine.pageSize + index)
-        debugLog("candidateSelectionChanged highlighted=\(engine.highlighted)")
+    }
+
+    private func clickCandidate(at index: Int, in presentation: UUID, client: IMKTextInput) {
+        guard let absoluteIndex = engineIndex(for: index, in: presentation),
+              case .commit(let word) = engine.selectCandidate(at: absoluteIndex) else { return }
+        commitWord(word, to: client)
     }
 
     // MARK: - Session lifecycle
 
     override func activateServer(_ sender: Any!) {
+        if let prior = Self.activeController, prior !== self { prior.cancelDeferredTypoRepair() }
+        candidatePresentation = nil
+        Self.activeController = self
         invalidateDeferredTypoRepair()
         super.activateServer(sender)
-        debugLog("activateServer client=\(textInput(from: sender)?.bundleIdentifier() ?? "?")")
+        if WindDebugLog.isEnabled {
+            let clientID = textInput(from: sender)?.bundleIdentifier() ?? "?"
+            windDebugLogger.log("Wind[dbg]: activateServer client=\(clientID, privacy: .private)")
+        }
         engine.reset()
         engine.endSession()
-        hideCandidates()
+        // A newly active controller supersedes whichever controller owned the shared panel.
+        Shared.hideCandidates()
     }
 
     override func deactivateServer(_ sender: Any!) {
+        if Self.activeController === self { Self.activeController = nil }
         cancelDeferredTypoRepair()
         let input = textInput(from: sender)
         // Make sure the client is not left showing marked text for a composition we are dropping.
@@ -396,6 +429,7 @@ final class InputController: IMKInputController {
     }
 
     override func inputControllerWillClose() {
+        if Self.activeController === self { Self.activeController = nil }
         cancelDeferredTypoRepair()
         engine.reset()
         hideCandidates()
@@ -423,10 +457,19 @@ final class InputController: IMKInputController {
         }
     }
 
-    /// IMK tells us that any visible UI should be closed.
+    /// Dismiss this controller's panel if it owns it. The IMK declaration only says that visible
+    /// UI should close; it does not establish that a callback to a non-owner should dismiss UI
+    /// currently owned by another client. activateServer remains the explicit global switch.
     override func hidePalettes() {
         invalidateDeferredTypoRepair()
         super.hidePalettes()
         hideCandidates()
+    }
+
+    deinit {
+        // Release a panel this controller still owns, then remove our UUID entry from the
+        // worker's generation table when the client goes away.
+        hideCandidates()
+        cancelDeferredTypoRepair()
     }
 }

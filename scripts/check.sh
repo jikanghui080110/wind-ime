@@ -9,6 +9,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Keep every check run isolated from the real user's personal model, even if a test path
+# accidentally falls back to UserModel.defaultURL.
+CHECK_PROFILE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wind-check.XXXXXX")"
+trap 'rm -rf "$CHECK_PROFILE_DIR"' EXIT
+export PINYIN_USER_MODEL_PATH="$CHECK_PROFILE_DIR/user.json"
+
 echo "==> Building release pinyin-cli"
 swift build -c release --product pinyin-cli
 

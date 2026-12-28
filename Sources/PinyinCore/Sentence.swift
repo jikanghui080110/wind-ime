@@ -133,6 +133,19 @@ struct SentenceNode {
         if prevKey != other.prevKey { return prevKey.precedes(other.prevKey) }
         return prevRank < other.prevRank
     }
+
+    /// Keep a state's ranked paths in place. The masked second pass only keeps one.
+    func insertRanked(into paths: inout [Self], limit: Int) {
+        if limit == 1, let best = paths.first {
+            if ranksBefore(best) { paths[0] = self }
+            return
+        }
+        if paths.count >= limit, score < paths[paths.count - 1].score { return }
+        let position = paths.firstIndex(where: { ranksBefore($0) }) ?? paths.count
+        guard position < limit else { return }
+        paths.insert(self, at: position)
+        if paths.count > limit { paths.removeLast() }
+    }
 }
 
 /// Signature of every input that influences the DP layers of `sentencePaths`. The cached
@@ -942,16 +955,10 @@ extension PinyinDictionary {
                             + tagBonus + embedBonus + wordTrigramBonus
                         for (prevRank, prevNode) in prevNodes.enumerated() {
                             let total = prevNode.score + baseScore
-                            var list = current[stateKey] ?? []
-                            if list.count >= statePaths, total < list[list.count - 1].score { continue }
                             let node = SentenceNode(score: total, prevPos: start, prevKey: prevKey,
                                                     prevRank: prevRank, entryIndex: edge.index,
                                                     isInitials: edge.isInitials, isFuzzy: edge.isFuzzy)
-                            let pos = list.firstIndex(where: { node.ranksBefore($0) }) ?? list.count
-                            guard pos < statePaths else { continue }
-                            list.insert(node, at: pos)
-                            if list.count > statePaths { list.removeLast() }
-                            current[stateKey] = list
+                            node.insertRanked(into: &current[stateKey, default: []], limit: statePaths)
                         }
                     }
                 }

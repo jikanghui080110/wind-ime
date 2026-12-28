@@ -56,6 +56,40 @@ public final class PinyinDictionary {
     public let syllables: Set<String>
     /// Complete syllables indexed by the spelling left after one internal key is omitted.
     private let syllablesByMissingLetter: [String: [String]]
+    /// All non-empty prefixes of the dictionary's syllables; used to recognize a trailing
+    /// partial syllable in O(1) instead of scanning every syllable.
+    private let syllablePrefixes: Set<String>
+    private let syllableMaxLength: Int
+    /// Packed ASCII syllable spelling (length in the top byte) -> canonical fuzzy form.
+    /// Lets `canonicalInput` test candidate spans without allocating a String per length.
+    private let syllableCanonicalByCode: [UInt64: String]
+
+    private static func packSyllable(_ syllable: String) -> UInt64? {
+        let bytes = Array(syllable.utf8)
+        guard !bytes.isEmpty, bytes.count <= 6, bytes.allSatisfy({ $0 < 128 }) else { return nil }
+        var code = UInt64(bytes.count)
+        for byte in bytes { code = (code << 8) | UInt64(byte) }
+        return code
+    }
+
+    private static func makeSyllableIndexes(for syllables: Set<String>) -> (prefixes: Set<String>, maxLength: Int, canonical: [UInt64: String]) {
+        var prefixes = Set<String>()
+        var maxLength = 0
+        var canonical: [UInt64: String] = [:]
+        canonical.reserveCapacity(syllables.count)
+        for syllable in syllables {
+            var prefix = ""
+            for ch in syllable {
+                prefix.append(ch)
+                prefixes.insert(prefix)
+            }
+            maxLength = max(maxLength, syllable.count)
+            if let code = packSyllable(syllable) {
+                canonical[code] = PinyinDictionary.canonicalSyllable(syllable)
+            }
+        }
+        return (prefixes, maxLength, canonical)
+    }
 
     private static func makeMissingLetterIndex(for syllables: Set<String>) -> [String: [String]] {
         var matches: [String: [String]] = [:]
@@ -255,6 +289,10 @@ public final class PinyinDictionary {
         }
         self.syllables = syls
         self.syllablesByMissingLetter = Self.makeMissingLetterIndex(for: syls)
+        let syllableIndexes = Self.makeSyllableIndexes(for: syls)
+        self.syllablePrefixes = syllableIndexes.prefixes
+        self.syllableMaxLength = syllableIndexes.maxLength
+        self.syllableCanonicalByCode = syllableIndexes.canonical
         self.entries = loaded
         // Alphabetical by initials; within the same initials keep heavier entries first.
         self.initialsOrder = loaded.indices
@@ -424,27 +462,37 @@ public final class PinyinDictionary {
 
     /// Canonical form of a typed letter string (complete syllables plus an optional trailing
     /// partial syllable). Returns nil when the string cannot be read as pinyin at all.
+    /// Inputs are lowercase ASCII pinyin letters from normalizedQuery (or substrings of them).
     func canonicalInput(_ letters: String) -> String? {
-        let chars = Array(letters)
-        let n = chars.count
+        let bytes = Array(letters.utf8)
+        let n = bytes.count
         guard n > 0 else { return nil }
         var out = ""
+        out.reserveCapacity(n)
         var i = 0
         while i < n {
             var matched = 0
+            var matchedCanonical: String? = nil
             var len = min(6, n - i)
             while len >= 1 {
-                if syllables.contains(String(chars[i..<(i + len)])) { matched = len; break }
+                var packed = UInt64(len)
+                for k in 0..<len { packed = (packed << 8) | UInt64(bytes[i + k]) }
+                if let canonical = syllableCanonicalByCode[packed] {
+                    matched = len
+                    matchedCanonical = canonical
+                    break
+                }
                 len -= 1
             }
-            if matched > 0 {
-                out += PinyinDictionary.canonicalSyllable(String(chars[i..<(i + matched)]))
+            if matched > 0, let canonical = matchedCanonical {
+                out += canonical
                 i += matched
                 continue
             }
             // No complete syllable here: only acceptable as the trailing partial syllable.
-            let tail = String(chars[i...])
-            guard syllables.contains(where: { $0.hasPrefix(tail) }) else { return nil }
+            if n - i > syllableMaxLength { return nil }
+            let tail = String(decoding: bytes[i..<n], as: UTF8.self)
+            guard syllablePrefixes.contains(tail) else { return nil }
             var t = tail
             if t.hasPrefix("zh") || t.hasPrefix("ch") || t.hasPrefix("sh") {
                 t = String(t.first!) + String(t.dropFirst(2))
@@ -565,6 +613,9 @@ public final class PinyinDictionary {
     /// such a word, typo repair stays out of the way.
     static let typoStrongWordWeight: Double = 1000
 
+    // An ablation switch for replaying the same workload with the extra recall path off.
+    private static let shortMissingWordRecall = ProcessInfo.processInfo.environment["PINYIN_SHORT_MISSING_WORD_RECALL"] == "1"
+
     /// Letter offsets at which the pronunciation `seg` (syllables joined by `'`) has a syllable boundary.
     static func syllableBoundaries(of seg: String) -> Set<Int> {
         var offsets = Set<Int>()
@@ -623,7 +674,8 @@ public final class PinyinDictionary {
                       learnedPhrases: [(text: String, count: Int)] = [],
                       contextScalar: UInt32 = 0, contextPreviousScalar: UInt32 = 0,
                       contextWordId: Int32 = -1, contextNgrams: Set<String> = [],
-                      limit: Int = 120, repairTypos: Bool = true, decodeCacheToken: Int? = nil) -> [Candidate] {
+                      limit: Int = 120, repairTypos: Bool = true, decodeCacheToken: Int? = nil,
+                      typoRepairTrace: ((String, String, String?) -> Void)? = nil) -> [Candidate] {
         let q = Self.normalizedQuery(raw)
         let letters = q.replacingOccurrences(of: "'", with: "")
         guard !letters.isEmpty else { return [] }
@@ -770,6 +822,7 @@ public final class PinyinDictionary {
 
         // 4. Typo repair: score a bounded set of one-key edits as alternative readings.
         // Keep useful prefix completions and confident literal readings ahead of speculative fixes.
+        var missingWordAlternatives: [Candidate] = []
         if repairTypos, PinyinDictionary.typoRepairEnabled, !hasSeparator,
            letters.count >= 2, letters.count <= PinyinDictionary.typoMaxLetters {
             let literalPieces = bestSentencePieces(letters: letters, forcedBoundaries: forcedBoundaries)?.pieces ?? []
@@ -816,6 +869,14 @@ public final class PinyinDictionary {
                 || (letters.count <= PinyinDictionary.typoMaxLetters && literalLooksBroken)
             let trailingPartialShort = letters.count <= 12
                 && PinyinDictionary.endsWithPartialSyllable(letters, syllables: syllables)
+            if let trace = typoRepairTrace {
+                for (blocked, reason) in [(stillTyping, "still-typing"), (trailingPartialShort, "trailing-partial"),
+                                          (literalIsStrong, "strong-literal"), (wholeExactIsCommon, "common-exact"),
+                                          (!typoRepairAllowed, "segmentable-literal")] where blocked {
+                    trace("gate", reason, nil)
+                }
+                if segmentable { trace("segmentable", letters, nil) }
+            }
             if !stillTyping, !trailingPartialShort, !literalIsStrong, !wholeExactIsCommon, typoRepairAllowed {
                 let originalTop = sentenceList.first?.score ?? -Double.greatestFiniteMagnitude
                 var repaired: [Candidate] = []
@@ -826,7 +887,11 @@ public final class PinyinDictionary {
                 // a missing key if the literal spelling cannot be split into full syllables.
                 let insertionVariants = !segmentable && letters.count >= 5
                     ? missingLetterVariants(letterChars, limit: letters.count > 24 ? 4 : 8) : []
+                if !segmentable && letters.count >= 5 {
+                    typoRepairTrace?("insertion-enabled", letters, nil)
+                }
                 for variant in standardVariants + insertionVariants {
+                    typoRepairTrace?("decoded-variant", variant, nil)
                     // Learned adjacent-key slips of this user (e.g. b typed for h) shrink the penalty.
                     var learned = 0.0
                     let typedChars = Array(letters)
@@ -846,8 +911,9 @@ public final class PinyinDictionary {
                                                         contextPreviousScalar: contextPreviousScalar,
                                                         contextWordId: contextWordId, contextNgrams: contextNgrams,
                                                         useNBest: false,
-                                                        limit: 2)
-                        where !repairedSeen.contains(candidate.word) {
+                                                         limit: 2) {
+                        typoRepairTrace?("decoded-text", variant, candidate.word)
+                        guard !repairedSeen.contains(candidate.word) else { continue }
                         repairedSeen.insert(candidate.word)
                         repaired.append(Candidate(word: candidate.word, plainKey: letters, segKey: candidate.segKey,
                                                   weight: 0, isAbbreviation: false, isSentence: true,
@@ -856,8 +922,33 @@ public final class PinyinDictionary {
                 }
                 repaired.sort { $0.score != $1.score ? $0.score > $1.score : $0.word < $1.word }
                 let admitted = repaired.filter { $0.score > originalTop }
+                if let trace = typoRepairTrace {
+                    for candidate in admitted { trace("admitted", candidate.typoVariant ?? "", candidate.word) }
+                }
                 if !admitted.isEmpty { sentenceList = admitted + sentenceList }
+
+                // Short inputs can still spell a different sequence of legal syllables after an
+                // omission. In the cases where the normal insertion path is closed, offer a
+                // couple of common exact words as alternatives. Never decode extra sentences or
+                // replace the current reading, and keep the common-literal/partial-input gates.
+                if Self.shortMissingWordRecall, letters.count <= 9,
+                   (segmentable || letters.count < 5), !literalIsStrong, !wholeExactIsCommon,
+                   !trailingPartialShort, !stillTyping {
+                    typoRepairTrace?("insertion-enabled", letters, nil)
+                    for variant in missingLetterVariants(letterChars, limit: 2) {
+                        typoRepairTrace?("decoded-variant", variant, nil)
+                        guard let index = bestByPlain[variant] else { continue }
+                        let word = entries[index]
+                        guard word.word.count >= 2, Double(word.weight) >= Self.typoStrongWordWeight else { continue }
+                        typoRepairTrace?("decoded-text", variant, word.word)
+                        missingWordAlternatives.append(Candidate(word: word.word, plainKey: letters,
+                            segKey: word.seg, weight: word.weight, isAbbreviation: false, isSentence: false,
+                            score: log(Double(word.weight)), typoVariant: variant))
+                    }
+                }
             }
+        } else {
+            typoRepairTrace?("gate", "length-separator-or-disabled", nil)
         }
 
         // 4a. 的/得/地 grammar disambiguation: high-confidence rules (verb + degree complement →
@@ -1031,27 +1122,50 @@ public final class PinyinDictionary {
             seenWords.insert(candidate.word)
             result.append(candidate)
         }
+        if !result.isEmpty {
+            let alternatives = missingWordAlternatives.filter { seenWords.insert($0.word).inserted }
+            for candidate in alternatives {
+                typoRepairTrace?("admitted", candidate.typoVariant ?? "", candidate.word)
+            }
+            result.insert(contentsOf: alternatives, at: min(5, result.count))
+        }
         result = Array(result.prefix(limit))
-        if result.contains(where: { choiceBonus($0.word) > 0 }) {
-            result = result.enumerated().sorted { lhs, rhs in
-                let left = choiceBonus(lhs.element.word)
-                let right = choiceBonus(rhs.element.word)
+        // Compute each candidate's remembered-choice bonus once instead of re-calling the
+        // (possibly user-model backed) closure from the sort comparator.
+        let resultChoiceBonuses = result.map { choiceBonus($0.word) }
+        if resultChoiceBonuses.contains(where: { $0 > 0 }) {
+            result = result.indices.sorted { lhs, rhs in
+                let left = resultChoiceBonuses[lhs]
+                let right = resultChoiceBonuses[rhs]
                 if (left > 0) != (right > 0) { return left > 0 }
                 if left != right { return left > right }
-                return lhs.offset < rhs.offset
-            }.map(\.element)
+                return lhs < rhs
+            }.map { result[$0] }
         }
         return result
     }
 
-    /// Runs the bounded typo-repair path and returns only repaired candidates. This is used by
-    /// an isolated dictionary instance on a serial background queue; it must not share the live
-    /// input method dictionary because sentencePathCache is mutable and intentionally unguarded.
+    /// Runs the bounded typo-repair path and returns only repaired candidates.
+    ///
+    /// The input method calls this for the shared live dictionary on a serial background queue,
+    /// concurrently with main-thread queries. It therefore MUST stay read-only with respect to
+    /// mutable dictionary state: keep `decodeCacheToken: nil` so Sentence.sentencePaths never
+    /// reads or writes `sentencePathCache`, and never touch `featureSink` / `sentenceRecallSink`
+    /// here (the caller also skips the worker when those diagnostic hooks are installed). All
+    /// other dictionary tables are immutable after loading. Do not add a cache token or make
+    /// this method call a path that writes to the dictionary.
     public func deferredTypoRepairCandidates(for raw: String,
                                              typoBonuses: [String: Double] = [:]) -> [Candidate] {
         query(raw, typoBonus: { typed, intended in
             typoBonuses["\(typed)\(intended)"] ?? 0
         }, repairTypos: true, decodeCacheToken: nil).filter { $0.typoVariant != nil }
+    }
+
+    /// Enumerates the existing single-insertion search before its decode cap, for diagnostics.
+    public func uncappedMissingLetterVariants(for raw: String) -> [String] {
+        let letters = Self.normalizedQuery(raw)
+        guard (2...Self.typoMaxLetters).contains(letters.count), !letters.contains("'") else { return [] }
+        return missingLetterVariants(Array(letters), limit: .max)
     }
 
     /// Locate a single broken syllable between two fully readable spans. This bounds the
