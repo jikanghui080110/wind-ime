@@ -1,0 +1,241 @@
+# Wind 简拼专项测试套件（Tests/abbrev_cases.tsv）
+# 格式：输入<TAB>期望首选（Top 1）<TAB>分类标签
+# 分类：daily | ai | tech | project | ambig（歧义，Top3命中即可）| full（全拼回归）| typo（单字保护）
+
+# ---------------------------------------------------------------------------
+# 日常短语（3～6字母简拼）
+# ---------------------------------------------------------------------------
+wjd	我觉得	daily
+njd	你觉得	daily
+ymy	有没有	daily
+nbn	能不能	daily
+sbs	是不是	daily
+yby	要不要	daily
+kbky	可不可以	daily
+mgx	没关系	daily
+zmy	怎么样	daily
+wsm	为什么	daily
+wxy	我需要	daily
+wxzd	我想知道	daily
+wmbl	我明白了	daily
+wbmb	我不明白	daily
+wzdl	我知道了	daily
+wrw	我认为	daily
+sdyx	稍等一下	daily
+zlyx	整理一下	daily
+zjyx	总结一下	daily
+
+# ---------------------------------------------------------------------------
+# AI 对话短语（3～8 字母简拼）
+# ---------------------------------------------------------------------------
+qbw	请帮我	ai
+bwk	帮我看	ai
+bwx	帮我写	ai
+bwzl	帮我整理	ai
+bwzj	帮我总结	ai
+bwfx	帮我分析	ai
+bwjc	帮我检查	ai
+bwsc	帮我生成	ai
+bwsj	帮我设计	ai
+bwsx	帮我实现	ai
+bwxg	帮我修改	ai
+bwyh	帮我优化	ai
+bwjs	帮我解释	ai
+bwcl	帮我处理	ai
+yhyx	优化一下	ai
+xgyx	修改一下	ai
+jcyx	检查一下	ai
+fxyx	分析一下	ai
+jsyx	解释一下	ai
+tzyx	调整一下	ai
+clyx	处理一下	ai
+bwkyx	帮我看一下	ai
+bwyhyx	帮我优化一下	ai
+bwxgyx	帮我修改一下	ai
+bwjcyx	帮我检查一下	ai
+bwfxyx	帮我分析一下	ai
+
+# ---------------------------------------------------------------------------
+# 技术名词（3～8 字母简拼）
+# ---------------------------------------------------------------------------
+tsc	提示词	tech
+dmx	大模型	tech
+gzl	工作流	tech
+znt	智能体	tech
+srf	输入法	tech
+hxc	候选词	tech
+hxck	候选窗口	tech
+rgzn	人工智能	tech
+yymx	语言模型	tech
+dyymx	大语言模型	tech
+tscgc	提示词工程	tech
+gzlc	工作流程	tech
+scdm	生成代码	tech
+xgdm	修改代码	tech
+yhdm	优化代码	tech
+ydm	源代码	tech
+gctsc	给出提示词	tech
+sctsc	生成提示词	tech
+gwygtsc	给我一个提示词	tech
+sjk	数据库	tech
+pzwj	配置文件	tech
+kfhj	开发环境	tech
+yxhj	运行环境	tech
+qdkf	前端开发	tech
+hdkf	后端开发	tech
+xnyh	性能优化	tech
+hgcs	回归测试	tech
+pysrf	拼音输入法	tech
+
+# ---------------------------------------------------------------------------
+# 个人项目
+# ---------------------------------------------------------------------------
+glxx	观澜小学	project
+xxkx	小学科学	project
+xxznt	学习智能体	project
+
+# ---------------------------------------------------------------------------
+# 歧义简拼（同一简拼对应多个合理词，Top3 命中即可）
+# 注：期望首选为当前最优词
+# ---------------------------------------------------------------------------
+gzl	工作流	ambig
+hxc	候选词	ambig
+wxy	我需要	ambig
+yhyx	优化一下	ambig
+dmx	大模型	ambig
+njdzmy	你觉得怎么样	ambig
+
+# ---------------------------------------------------------------------------
+# 全拼回归（高权重词不抢占全拼路径）
+# ---------------------------------------------------------------------------
+nihao	你好	full
+zhongguo	中国	full
+beijing	北京	full
+renmin	人民	full
+damoxing	大模型	full
+gongzuoliu	工作流	full
+houxuanci	候选词	full
+tishici	提示词	full
+youhuayixia	优化一下	full
+qingbangwo	请帮我	full
+shengchengdaima	生成代码	full
+zhinengti	智能体	full
+bangwoxie	帮我写	full
+bilibili	哔哩哔哩	full
+bangwoyouhua	帮我优化	full
+
+# ---------------------------------------------------------------------------
+# 单字保护（短输入不被新词抢占）
+# ---------------------------------------------------------------------------
+ni	你	typo
+wo	我	typo
+de	的	typo
+shi	是	typo
+zai	在	typo
+you	有	typo
+gao	高	typo
+gong	公	typo
+da	大	typo
+yi	一	typo
+
+# ---------------------------------------------------------------------------
+# 拼音冲突保护（英文词不得抢占中文首选）
+# ---------------------------------------------------------------------------
+ai	爱	typo
+ma	马	typo
+an	按	typo
+ni2	你	typo
+
+# ---------------------------------------------------------------------------
+# 渐进补全（部分简拼应提前召回长短语，Top5 命中即可）
+# ---------------------------------------------------------------------------
+bwyh	帮我优化一下	prefix
+bwxg	帮我修改一下	prefix
+bwjc	帮我检查一下	prefix
+bwfx	帮我分析一下	prefix
+njdz	你觉得怎么样	prefix
+gwygt	给我一个提示词	prefix
+hysmk	还有什么可以优化	prefix
+ymygh	有没有更好的办法	prefix
+
+# ---------------------------------------------------------------------------
+# 英文技术词（精确键匹配，首选为规范大小写显示文本）
+# ---------------------------------------------------------------------------
+claude	Claude	en
+chatgpt	ChatGPT	en
+gpt	GPT	en
+openai	OpenAI	en
+github	GitHub	en
+opencode	OpenCode	en
+wind	Wind	en
+macos	macOS	en
+iphone	iPhone	en
+swift	Swift	en
+python	Python	en
+javascript	JavaScript	en
+typescript	TypeScript	en
+html	HTML	en
+css	CSS	en
+json	JSON	en
+api	API	en
+ui	UI	en
+ux	UX	en
+pdf	PDF	en
+ppt	PPT	en
+figma	Figma	en
+xcode	Xcode	en
+markdown	Markdown	en
+docker	Docker	en
+react	React	en
+nodejs	Node.js	en
+deepseek	DeepSeek	en
+anthropic	Anthropic	en
+
+# ---------------------------------------------------------------------------
+# 英文前缀补全（部分输入提前出现英文候选，Top5 命中即可）
+# ---------------------------------------------------------------------------
+clau	Claude	enprefix
+chatg	ChatGPT	enprefix
+gith	GitHub	enprefix
+openc	OpenCode	enprefix
+swif	Swift	enprefix
+maco	macOS	enprefix
+
+# ---------------------------------------------------------------------------
+# 特殊符号（拼音键定位符号，Top5 命中即可；中文词优先不受影响）
+# ---------------------------------------------------------------------------
+jiantou	→	sym
+duihao	✓	sym
+cuohao	✗	sym
+xinghao	★	sym
+yuanquan	○	sym
+fangkuang	□	sym
+wuxian	∞	sym
+dayudengyu	≥	sym
+xiaoyudengyu	≤	sym
+sheshidu	℃	sym
+sanjiao	△	sym
+banquan	©	sym
+shangbiao	™	sym
+renminbi	¥	sym
+
+# ---------------------------------------------------------------------------
+# 第二轮短语查漏（再X一点 / 查漏长句）
+# ---------------------------------------------------------------------------
+zxyd	再小一点	daily
+zdyd	再大一点	daily
+zsyd	再深一点	daily
+zqyd	再浅一点	daily
+zryd	自然一点	daily
+hkyd	好看一点	daily
+zdyx	再等一下	daily
+hsbd	还是不对	daily
+wqbx	完全不像	daily
+ymyqtfa	有没有其他方案	ai
+hysmzdyh	还有什么值得优化	ai
+bwzlyx	帮我整理一下	ai
+bwtzyx	帮我调整一下	ai
+bwjsyx	帮我解释一下	ai
+bwclyx	帮我处理一下	ai
+gwtsc	给我提示词	ai
+jxws	继续完善	ai

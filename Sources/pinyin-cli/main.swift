@@ -820,6 +820,127 @@ func runSelfTest() -> Never {
     user.flush()
 
     print("== active learning (choice memory) ==")
+    do {
+        let url = tmpDir.appendingPathComponent("initials.json")
+        let profile = UserModel(url: url)
+        for (key, fullKey, word) in [("css", "changshashi", "长沙市"), ("aws", "aiwensi", "埃文斯"),
+                                    ("gpt", "gaopintou", "高频头"), ("pdf", "paodafen", "泡打粉"),
+                                    ("sql", "shouqilai", "收起来")] {
+            let model = UserModel(url: nil)
+            func input(_ raw: String) -> InputEngine {
+                let engine = InputEngine(dictionary: dictionary, userModel: model)
+                _ = keys(raw, engine)
+                return engine
+            }
+            let full = input(fullKey)
+            guard let i = full.candidates.firstIndex(where: { $0.word == word }) else {
+                check(false, "missing full reading for \(word)"); continue
+            }
+            check(full.selectCandidate(at: i) == .commit(word) && model.choiceCount(raw: key, text: word) == 0,
+                  "initials: avoid automatic preference for \(key)")
+            let short = input(key)
+            check(short.highlightedWord == key.uppercased(), "initials: protect \(key)")
+            if key == "css" || key == "aws" {
+                check(short.candidates.dropFirst().first?.word == word && short.selectCandidate(at: 1) == .commit(word)
+                      && input(key).candidates.prefix(2).map(\.word) == [word, key.uppercased()],
+                      "initials: explicit selection wins for \(key)")
+            }
+            if input(key).candidates.contains(where: { $0.word == word }) {
+                let contextual = InputEngine(dictionary: dictionary, userModel: model)
+                for _ in 0..<3 {
+                    contextual.updateContext(before: "现在讨论")
+                    _ = keys(key, contextual)
+                    if let index = contextual.candidates.firstIndex(where: { $0.word == word }) {
+                        _ = contextual.selectCandidate(at: index)
+                    }
+                }
+                let literal = input(key)
+                check(literal.handle(.enter) == .commit(key) && model.choiceCount(raw: key, text: key.uppercased()) == 0,
+                      "initials: literal Enter does not restore \(key)")
+                let restore = input(key)
+                if let index = restore.candidates.firstIndex(where: { $0.word == key.uppercased() }) {
+                    check(restore.selectCandidate(at: index) == .commit(key.uppercased()), "initials: select English for \(key)")
+                    contextual.updateContext(before: "现在讨论")
+                    _ = keys(key, contextual)
+                    check(contextual.highlightedWord == key.uppercased() && model.count(for: key.uppercased()) == 0,
+                          "initials: restore English despite contextual Chinese history for \(key)")
+                } else { check(false, "initials: missing English during restore for \(key)") }
+            } else { check(false, "initials: missing competing candidates for \(key)") }
+        }
+        let full = InputEngine(dictionary: dictionary, userModel: profile)
+        _ = keys("jiaohu", full)
+        check(full.handle(.digit(1)) == .commit("交互"), "initials: select exact full reading")
+        profile.flush()
+        let saved = UserModel(url: url)
+        for (reading, initials, other) in [("pianyi", "py", "by"), ("bian'yi", "by", "py")] {
+            let model = UserModel(url: nil)
+            let polyphonic = InputEngine(dictionary: dictionary, userModel: model)
+            _ = keys(reading, polyphonic)
+            if let index = polyphonic.candidates.firstIndex(where: { $0.word == "便宜" }) {
+                check(polyphonic.selectCandidate(at: index) == .commit("便宜") &&
+                      model.choiceCount(raw: initials, text: "便宜") == 1 && model.choiceCount(raw: other, text: "便宜") == 0,
+                      "initials: use the selected reading \(reading) only")
+            } else { check(false, "initials: missing polyphonic fixture for \(reading)") }
+        }
+        check(saved.choiceCount(raw: "jh", text: "交互") == 1 && saved.count(for: "交互") == 1,
+              "initials: persisted preference without double frequency")
+        let short = InputEngine(dictionary: dictionary, userModel: saved)
+        _ = keys("jh", short)
+        check(short.handle(.space) == .commit("交互") && saved.choiceCount(raw: "jh", text: "交互") == 2,
+              "initials: preference leads and short input learns once")
+        for (key, text, initials) in [("woyaochifan", "我要吃饭", "wycf"), ("niha", "你好", "nh"),
+                                      ("nibao", "你好", "nh"), ("ni", "你", "n"),
+                                      ("fangan", "方案", "fa"), ("aini", "爱你", "an")] {
+            let isolated = UserModel(url: nil)
+            let input = InputEngine(dictionary: dictionary, userModel: isolated)
+            _ = keys(key, input)
+            check(input.handle(.space) == .commit(text) && isolated.choiceCount(raw: initials, text: text) == 0,
+                  "initials: no secondary preference for \(key)")
+        }
+    }
+    do {
+        let url = tmpDir.appendingPathComponent("initials-conflict.json")
+        let model = UserModel(url: url)
+        func input(_ raw: String, using profile: UserModel, context: String = "") -> InputEngine {
+            let engine = InputEngine(dictionary: dictionary, userModel: profile)
+            engine.updateContext(before: context)
+            _ = keys(raw, engine)
+            return engine
+        }
+        func select(_ word: String, in engine: InputEngine) -> Bool {
+            guard let index = engine.candidates.firstIndex(where: { $0.word == word }) else { return false }
+            return engine.selectCandidate(at: index) == .commit(word)
+        }
+
+        check(select("工作流", in: input("gongzuoliu", using: model))
+              && model.choiceCount(raw: "gzl", text: "工作流") == 1,
+              "initials conflict: full reading establishes a new preference")
+        check(input("gzl", using: model, context: "讨论").handle(.space) == .commit("工作流")
+              && model.choiceCount(raw: "gzl", text: "工作流") == 2,
+              "initials conflict: default Space under the initials still learns")
+        check(select("高质量", in: input("gaozhiliang", using: model, context: "计划"))
+              && model.choiceCount(raw: "gzl", text: "工作流") == 2
+              && model.choiceCount(raw: "gzl", text: "高质量") == 0
+              && model.choiceCount(raw: "gaozhiliang", text: "高质量") == 1
+              && model.count(for: "高质量") == 1,
+              "initials conflict: conflicting full reading learns its own key only")
+        model.flush()
+        let saved = UserModel(url: url)
+        for context in ["", "讨论", "计划"] {
+            check(input("gzl", using: saved, context: context).highlightedWord == "工作流",
+                  "initials conflict: retained preference after reload (\(context))")
+        }
+        check(select("高质量", in: input("gzl", using: saved))
+              && input("gzl", using: saved).highlightedWord == "高质量",
+              "initials conflict: selection under initials can switch preference")
+        check(select("工作流", in: input("gongzuoliu", using: saved))
+              && select("高质量", in: input("gaozhiliang", using: saved))
+              && input("gzl", using: saved).highlightedWord == "高质量"
+              && saved.choiceCount(raw: "gzl", text: "工作流") == 1
+              && saved.choiceCount(raw: "gzl", text: "高质量") == 2
+              && saved.count(for: "高质量") == 3,
+              "initials conflict: preferred word reinforces once; competing full reading cannot switch back")
+    }
     let learnDir = FileManager.default.temporaryDirectory.appendingPathComponent("pinyin-learn-\(getpid())")
     defer { try? FileManager.default.removeItem(at: learnDir) }
     let learnURL = learnDir.appendingPathComponent("user.json")
@@ -2516,7 +2637,7 @@ func runPassageEval(_ path: String) -> Never {
         let top = Array(engine.candidates.first?.word ?? "")
         let edits = editDistance(expected, top)
         var bestTop5 = edits
-        for candidate in engine.candidates.prefix(4).dropFirst() {
+        for candidate in engine.candidates.prefix(5).dropFirst() {
             bestTop5 = min(bestTop5, editDistance(expected, Array(candidate.word)))
         }
         if top == expected { continuousExact += 1 }

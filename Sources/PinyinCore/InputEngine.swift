@@ -158,7 +158,7 @@ public final class InputEngine {
                 refresh(repairTypos: true)
             }
             if candidates.indices.contains(highlighted) {
-                return commit(candidates[highlighted].word, chosen: candidates[highlighted])
+                return commit(candidates[highlighted].word, chosen: candidates[highlighted], explicitlySelected: explicitSelection)
             }
             return commit(literalText)
 
@@ -176,7 +176,7 @@ public final class InputEngine {
             guard n >= 1, n <= InputEngine.pageSize else { return .consumed }
             let index = page * InputEngine.pageSize + (n - 1)
             guard candidates.indices.contains(index) else { return .consumed }
-            return commit(candidates[index].word, chosen: candidates[index])
+            return commit(candidates[index].word, chosen: candidates[index], explicitlySelected: true)
 
         case .previousPage:
             if raw.isEmpty { return .passThrough }
@@ -208,7 +208,7 @@ public final class InputEngine {
             }
             let word = highlightedWord ?? literalText
             let chosen = candidates.indices.contains(highlighted) ? candidates[highlighted] : nil
-            remember(word, chosen: chosen)
+            remember(word, chosen: chosen, explicitlySelected: false)
             reset()
             return .commitThenPassThrough(word)
         }
@@ -232,7 +232,7 @@ public final class InputEngine {
     public func selectCandidate(at index: Int) -> EngineOutput {
         guard candidates.indices.contains(index) else { return .passThrough }
         let candidate = candidates[index]
-        return commit(candidate.word, chosen: candidate)
+        return commit(candidate.word, chosen: candidate, explicitlySelected: true)
     }
 
     private struct RankingContext: Equatable {
@@ -359,9 +359,9 @@ public final class InputEngine {
         return candidates != previousCandidates
     }
 
-    private func commit(_ word: String, chosen: Candidate? = nil) -> EngineOutput {
+    private func commit(_ word: String, chosen: Candidate? = nil, explicitlySelected: Bool = false) -> EngineOutput {
         let output = word.isEmpty ? literalText : word
-        remember(output, chosen: chosen)
+        remember(output, chosen: chosen, explicitlySelected: explicitlySelected)
         reset()
         return .commit(output)
     }
@@ -561,7 +561,7 @@ public final class InputEngine {
     /// Feeds the user's choice into the learning model: overall word frequency, the per-input
     /// choice memory ("for this pinyin, the user picked this candidate"), and self-learned
     /// phrases built by committing several chunks in a row (搞 + 了 -> 搞了 with pinyin gaole).
-    private func remember(_ output: String, chosen: Candidate? = nil) {
+    private func remember(_ output: String, chosen: Candidate? = nil, explicitlySelected: Bool) {
         guard !output.isEmpty else { return }
         // Capture the preceding context before it is replaced by this commit: it keys the
         // context-conditioned choice memory (小 + li -> 丽 vs other contexts).
@@ -590,14 +590,33 @@ public final class InputEngine {
         }
         guard let userModel else { return }
         let rawKey = literalText
-        let hasCJK = output.unicodeScalars.contains { $0.value >= 0x3400 && $0.value <= 0x9FFF }
-        guard hasCJK, !rawKey.isEmpty else { return } // literal letters (Enter commit) teach nothing
+        guard !rawKey.isEmpty else { return }
+        if cjk.isEmpty {
+            // Literal Enter, default Space, prefixes, repairs and symbols do not set this preference.
+            if explicitlySelected, let chosen, chosen.typoVariant == nil, !chosen.isAbbreviation,
+               !chosen.isSentence, raw == rawKey, chosen.plainKey == rawKey, chosen.segKey == rawKey,
+               userModel.lastPicked(normalizedRaw: rawKey) != nil,
+               dictionary.protectedEnglishChoices(for: rawKey).contains(output) {
+                userModel.recordExactEnglishChoice(key: rawKey, text: output)
+            }
+            // Do not join Chinese commits across an intervening English word or symbol.
+            recentCommits.removeAll()
+            return
+        }
         if !previousContextForChoice.isEmpty {
             userModel.recordContextChoice(previousContext: previousContextForChoice,
                                           raw: rawKey, text: output)
         }
         userModel.record(output)
         userModel.recordChoice(raw: rawKey, text: output)
+        if cjk.count >= 2, let chosen, let initials = learnedInitials(for: chosen, reading: rawKey) {
+            // Full-pinyin commits may establish or reinforce an initials preference.
+            // Switching it belongs to commits under the initials key itself.
+            let lastPicked = userModel.lastPicked(normalizedRaw: initials)
+            if lastPicked == nil || lastPicked == output {
+                userModel.recordChoice(raw: initials, text: output)
+            }
+        }
         userModel.recordTextBigrams(output)
         // A picked typo-repaired candidate also teaches which adjacent-key slips this user makes.
         if let variant = chosen?.typoVariant {
@@ -636,6 +655,37 @@ public final class InputEngine {
         if recentCommits.count > 4 {
             recentCommits.removeFirst(recentCommits.count - 4)
         }
+    }
+
+    private func learnedInitials(for chosen: Candidate, reading: String) -> String? {
+        guard !chosen.isAbbreviation, chosen.typoVariant == nil, chosen.plainKey == reading,
+              UserModel.normalize(chosen.segKey) == reading else { return nil }
+        let forced = raw.contains("'") ? PinyinDictionary.syllableBoundaries(of: raw) : []
+        let matches = dictionary.entries(withPlainKey: reading).map { dictionary.entry(at: $0) }.filter {
+            $0.word == chosen.word && (forced.isEmpty || PinyinDictionary.syllableBoundaries(of: $0.seg).isSuperset(of: forced))
+        }
+        // A sentence path can also represent an exact dictionary phrase. Require its
+        // segmentation to match a real record, and do not guess between ambiguous readings.
+        guard let entry = matches.first(where: { $0.seg == chosen.segKey }),
+              matches.allSatisfy({ $0.initials == entry.initials }) else { return nil }
+        let initials = entry.initials
+        guard initials.utf8.count >= 2, initials.utf8.allSatisfy({ (97...122).contains($0) }),
+              initials != reading, !dictionary.syllables.contains(initials),
+              !dictionary.entries(withPlainKey: initials).contains(where: { index in
+                  let other = dictionary.entry(at: index)
+                  return other.initials == "-" && other.weight >= 40_000
+              }) else { return nil }
+        return initials
+    }
+
+    private static func prioritizeSwitchedChoice(in candidates: inout [Candidate],
+                                                  dictionary: PinyinDictionary, raw: String,
+                                                  lastPicked: String?, hasChoice: (String) -> Bool) {
+        guard let lastPicked, candidates.first?.word != lastPicked,
+              dictionary.protectedEnglishChoices(for: raw).contains(where: hasChoice),
+              let index = candidates.firstIndex(where: { $0.word == lastPicked }) else { return }
+        let picked = candidates.remove(at: index)
+        candidates.insert(picked, at: 0)
     }
 
     private func rankingContext(at now: Date) -> RankingContext {
@@ -705,6 +755,9 @@ public final class InputEngine {
                 repairTypos: repairTypos,
                 decodeCacheToken: cacheToken
             )
+            prioritizeSwitchedChoice(in: &candidates, dictionary: dictionary, raw: raw,
+                                     lastPicked: snapshot.lastPicked(normalizedRaw: letters),
+                                     hasChoice: { snapshot.hasChoice(normalizedRaw: letters, text: $0) })
         } else {
             candidates = dictionary.query(raw, contextScalar: context.scalar,
                                           contextPreviousScalar: context.previousScalar, contextWordId: context.wordId,
@@ -770,6 +823,9 @@ public final class InputEngine {
                 contextScalar: context.scalar, contextPreviousScalar: context.previousScalar,
                 contextWordId: context.wordId, contextNgrams: context.ngrams,
                 repairTypos: repairTypos, decodeCacheToken: decodeSession)
+            Self.prioritizeSwitchedChoice(in: &candidates, dictionary: dictionary, raw: raw,
+                                          lastPicked: userModel.lastPicked(normalizedRaw: normalizedRaw),
+                                          hasChoice: { userModel.choiceBonus(normalizedRaw: normalizedRaw, text: $0) > 0 })
             if !candidates.isEmpty, raw.utf8.count < 40,
                let phrase = userModel.phraseCompletion(for: raw),
                !candidates.contains(where: { $0.word == phrase.text }) {

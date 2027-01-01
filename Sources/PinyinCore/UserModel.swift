@@ -41,6 +41,12 @@ public final class UserModel {
             UserModel.selectionBonus(count: choices[key]?[text], isLast: lastChoice[key] == text)
         }
 
+        func lastPicked(normalizedRaw key: String) -> String? { lastChoice[key] }
+
+        func hasChoice(normalizedRaw key: String, text: String) -> Bool {
+            (choices[key]?[text] ?? 0) > 0
+        }
+
         func contextChoiceBonus(key: String, text: String) -> Double {
             guard !key.isEmpty else { return 0 }
             return min(12, UserModel.selectionBonus(count: contextChoices[key]?[text],
@@ -351,6 +357,15 @@ public final class UserModel {
     public func recordChoice(raw: String, text: String) {
         let key = UserModel.normalize(raw)
         guard !key.isEmpty, !text.isEmpty, text.lowercased() != key else { return }
+        recordChoice(normalizedRaw: key, text: text)
+    }
+
+    // Called only for an explicit, validated dictionary choice at a protected English key.
+    func recordExactEnglishChoice(key: String, text: String) {
+        recordChoice(normalizedRaw: key, text: text)
+    }
+
+    private func recordChoice(normalizedRaw key: String, text: String) {
         // The user changed their pick for this exact pinyin. Decay older candidates for the same
         // pinyin to 1 so the new choice (which also gets the latest-pick bonus) takes over at
         // once, even if the old candidate had been picked many times before. Picking the old
@@ -387,6 +402,8 @@ public final class UserModel {
     public func choiceCount(raw: String, text: String) -> Int {
         choices[UserModel.normalize(raw)]?[text] ?? 0
     }
+
+    func lastPicked(normalizedRaw key: String) -> String? { lastChoice[key] }
 
     // MARK: - Context-conditioned choices (上下文相关的选词记忆)
 

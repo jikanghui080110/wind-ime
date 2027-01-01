@@ -1,0 +1,250 @@
+# Wind 个人高频短语词表（Resources/common_phrases.tsv）
+# 由 Tools/build_dict.py 在所有其他来源之后合并，权重为最终授权值。
+# 格式：词<TAB>空格分隔的无调拼音音节<TAB>权重
+#
+# 权重分层说明：
+#   1 000 000  需要击败高频字符路径的 AI 核心词（以后一下、的明显等）
+#     300 000  高频 AI 对话词与动作短语
+#     200 000  常用日常短语
+#     150 000  实用短语与技术词汇
+#     100 000  个人项目词与长尾专业词
+#
+# 维护规则：
+#   - 拼音音节必须与 Resources/dict.bin 中的 syllables 集合一致
+#   - 不手工缩写：简拼由 build_dict.py 自动从音节提取
+#   - 新增二字词须在注释中说明不抢占常用词的理由
+#   - 不为凑数量而填充低质量词条
+
+# ===========================================================================
+# 1. AI / 技术核心词  权重 1 000 000
+#    （需要作为单字段路径击败高频字符组合路径，如"的明显"、"以后一下"）
+# ===========================================================================
+
+大模型	da mo xing	1000000
+工作流	gong zuo liu	1000000
+候选词	hou xuan ci	1000000
+候选窗	hou xuan chuang	900000
+候选窗口	hou xuan chuang kou	1000000
+提示词	ti shi ci	1000000
+优化一下	you hua yi xia	1000000
+请帮我	qing bang wo	1000000
+生成代码	sheng cheng dai ma	1000000
+
+# ===========================================================================
+# 2. AI / 技术重要词  权重 300 000
+# ===========================================================================
+
+智能体	zhi neng ti	300000
+大语言模型	da yu yan mo xing	300000
+语言模型	yu yan mo xing	300000
+人工智能	ren gong zhi neng	300000
+提示词工程	ti shi ci gong cheng	300000
+工作流程	gong zuo liu cheng	300000
+修改代码	xiu gai dai ma	300000
+优化代码	you hua dai ma	300000
+生成提示词	sheng cheng ti shi ci	300000
+给出提示词	gei chu ti shi ci	300000
+给我一个提示词	gei wo yi ge ti shi ci	300000
+写一个提示词	xie yi ge ti shi ci	300000
+给我一个	gei wo yi ge	300000
+代码逻辑	dai ma luo ji	300000
+代码结构	dai ma jie gou	300000
+
+# ===========================================================================
+# 3. 帮我 + 动词 短语  权重 300 000
+#    以 帮我(bw) 为前缀，sentence decoder 可自动拼合 bw+动词 路径
+#    此处单独录入保证单字发音时 bwx、bwzl 等简拼也能直接命中
+# ===========================================================================
+
+帮我写	bang wo xie	300000
+帮我整理	bang wo zheng li	300000
+帮我总结	bang wo zong jie	300000
+帮我分析	bang wo fen xi	300000
+帮我检查	bang wo jian cha	300000
+帮我生成	bang wo sheng cheng	300000
+帮我设计	bang wo she ji	300000
+帮我实现	bang wo shi xian	300000
+帮我修改	bang wo xiu gai	300000
+帮我优化	bang wo you hua	300000
+帮我解释	bang wo jie shi	300000
+帮我处理	bang wo chu li	300000
+
+# ===========================================================================
+# 4. 动词 + 一下  权重 300 000
+#    与 帮我(bw) 组合后自动覆盖 帮我X一下 场景
+# ===========================================================================
+
+修改一下	xiu gai yi xia	300000
+检查一下	jian cha yi xia	300000
+分析一下	fen xi yi xia	300000
+解释一下	jie shi yi xia	300000
+调整一下	tiao zheng yi xia	300000
+处理一下	chu li yi xia	300000
+整理一下	zheng li yi xia	300000
+总结一下	zong jie yi xia	300000
+看一下	kan yi xia	300000
+试一下	shi yi xia	300000
+想一下	xiang yi xia	300000
+稍等一下	shao deng yi xia	300000
+
+# ===========================================================================
+# 5. 继续 / 重新 / 直接  动作词  权重 200 000
+# ===========================================================================
+
+继续优化	ji xu you hua	200000
+继续修改	ji xu xiu gai	200000
+重新生成	chong xin sheng cheng	200000
+重新设计	chong xin she ji	200000
+重新修改	chong xin xiu gai	200000
+直接修改	zhi jie xiu gai	200000
+直接实现	zhi jie shi xian	200000
+详细一点	xiang xi yi dian	200000
+简单一点	jian dan yi dian	200000
+稍微调整	shao wei tiao zheng	200000
+稍微调整一下	shao wei tiao zheng yi xia	200000
+
+# ===========================================================================
+# 6. 日常对话短语  权重 200 000
+# ===========================================================================
+
+我需要	wo xu yao	200000
+我想知道	wo xiang zhi dao	200000
+我明白了	wo ming bai le	200000
+我不知道	wo bu zhi dao	200000
+我不明白	wo bu ming bai	200000
+我知道了	wo zhi dao le	200000
+你知道吗	ni zhi dao ma	200000
+我认为	wo ren wei	200000
+我希望	wo xi wang	200000
+我感觉	wo gan jue	200000
+我的意思是	wo de yi si shi	200000
+是什么意思	shi shen me yi si	200000
+什么意思	shen me yi si	200000
+还有什么	hai you shen me	200000
+有没有其他的	you mei you qi ta de	200000
+有没有更好的	you mei you geng hao de	200000
+再来一次	zai lai yi ci	200000
+你觉得呢	ni jue de ne	200000
+
+# ===========================================================================
+# 7. 技术专业词汇  权重 150 000
+# ===========================================================================
+
+前端开发	qian duan kai fa	150000
+后端开发	hou duan kai fa	150000
+自动化	zi dong hua	150000
+性能优化	xing neng you hua	150000
+回归测试	hui gui ce shi	150000
+兼容性	jian rong xing	150000
+稳定性	wen ding xing	150000
+拼音输入法	pin yin shu ru fa	150000
+首字母	shou zi mu	150000
+简拼	jian pin	150000
+全拼	quan pin	150000
+开发环境	kai fa huan jing	150000
+运行环境	yun xing huan jing	150000
+配置文件	pei zhi wen jian	150000
+源代码	yuan dai ma	150000
+项目文件	xiang mu wen jian	150000
+文件路径	wen jian lu jing	150000
+客户端	ke hu duan	150000
+服务端	fu wu duan	150000
+用户体验	yong hu ti yan	150000
+界面设计	jie mian she ji	150000
+交互设计	jiao hu she ji	150000
+视觉效果	shi jue xiao guo	150000
+深色模式	shen se mo shi	150000
+浅色模式	qian se mo shi	150000
+透明背景	tou ming bei jing	150000
+圆角半径	yuan jiao ban jing	150000
+字体大小	zi ti da xiao	150000
+背景颜色	bei jing yan se	150000
+整体布局	zheng ti bu ju	150000
+页面布局	ye mian bu ju	150000
+动画效果	dong hua xiao guo	150000
+交互效果	jiao hu xiao guo	150000
+智能纠错	zhi neng jiu cuo	150000
+用户词库	yong hu ci ku	150000
+个人词频	ge ren ci pin	150000
+响应速度	xiang ying su du	150000
+运行速度	yun xing su du	150000
+内存占用	nei cun zhan yong	150000
+测试结果	ce shi jie guo	150000
+
+# ===========================================================================
+# 8. 个人项目专有词  权重 100 000
+#    仅本人项目使用，权重保守设置以不干扰日常拼音
+# ===========================================================================
+
+科探	ke tan	100000
+观澜小学	guan lan xiao xue	100000
+小学科学	xiao xue ke xue	100000
+科学教育	ke xue jiao yu	100000
+学习智能体	xue xi zhi neng ti	100000
+互动学习	hu dong xue xi	100000
+科学探究	ke xue tan jiu	100000
+演示视频	yan shi shi pin	100000
+项目介绍	xiang mu jie shao	100000
+作品展示	zuo pin zhan shi	100000
+
+# ===========================================================================
+# 9. 补充高频短语  权重 150 000
+# ===========================================================================
+
+图片生成	tu pian sheng cheng	150000
+参考图片	can kao tu pian	150000
+生成图片	sheng cheng tu pian	150000
+画面比例	hua mian bi li	150000
+游戏开发	you xi kai fa	150000
+游戏角色	you xi jue se	150000
+角色设计	jue se she ji	150000
+动画设计	dong hua she ji	150000
+设计风格	she ji feng ge	150000
+整体效果	zheng ti xiao guo	150000
+功能实现	gong neng shi xian	150000
+项目目录	xiang mu mu lu	150000
+自定义	zi ding yi	150000
+
+# ===========================================================================
+# 10. 渐进补全长词条 + 查漏补缺（2026-12-29 第二轮）
+#     长短语独立成词后，输入其简拼前缀（如 bwyh、njdz）时
+#     首字母索引的前缀搜索即可提前召回完整候选。
+#     权重与第 3/4 节的短前缀词条保持同一档：完整输入时仍按
+#     "短词精确匹配 > 长词前缀匹配" 排序，不改变已有首选。
+# ===========================================================================
+
+# --- 帮我 + 动作 + 一下（长形，服务 bwyh/bwxg/bwjc… 前缀召回） ---
+帮我优化一下	bang wo you hua yi xia	300000
+帮我修改一下	bang wo xiu gai yi xia	300000
+帮我检查一下	bang wo jian cha yi xia	300000
+帮我分析一下	bang wo fen xi yi xia	300000
+帮我整理一下	bang wo zheng li yi xia	300000
+帮我总结一下	bang wo zong jie yi xia	300000
+帮我调整一下	bang wo tiao zheng yi xia	300000
+帮我解释一下	bang wo jie shi yi xia	300000
+帮我处理一下	bang wo chu li yi xia	300000
+帮我看一下	bang wo kan yi xia	300000
+
+# --- 再 + 形容词 + 一点 ---
+再小一点	zai xiao yi dian	200000
+再大一点	zai da yi dian	200000
+再深一点	zai shen yi dian	200000
+再浅一点	zai qian yi dian	300000
+再好看一点	zai hao kan yi dian	150000
+再自然一点	zai zi ran yi dian	150000
+自然一点	zi ran yi dian	200000
+好看一点	hao kan yi dian	200000
+再等一下	zai deng yi xia	200000
+
+# --- 整句式长词条（服务 njdz 等前缀召回） ---
+你觉得怎么样	ni jue de zen me yang	300000
+
+# --- 对话查漏 ---
+还是不对	hai shi bu dui	200000
+完全不像	wan quan bu xiang	200000
+有没有其他方案	you mei you qi ta fang an	200000
+还有什么值得优化	hai you shen me zhi de you hua	200000
+还有什么可以优化	hai you shen me ke yi you hua	300000
+有没有更好的办法	you mei you geng hao de ban fa	300000
+给我提示词	gei wo ti shi ci	200000
+继续完善	ji xu wan shan	200000

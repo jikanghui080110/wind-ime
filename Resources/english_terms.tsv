@@ -1,0 +1,231 @@
+# Wind 英文技术词表（Resources/english_terms.tsv）
+# 格式：显示文本<TAB>查询键（纯小写 a-z）<TAB>权重
+# 权重分层：
+#   80 000  高优先级 AI/科技品牌词，含拼音冲突保护词降权
+#   60 000  常用工具、平台、框架
+#   40 000  文件格式、协议、缩写
+#   25 000  与汉语拼音重叠的简短键（ai/go/ok 等），确保中文优先
+# 拼音冲突键（=完整汉语音节）一律 ≤25 000；
+# 其他键 ≥40 000 时引擎可在无中文竞争时自动推到首位。
+
+# ---------------------------------------------------------------------------
+# AI 大模型与对话服务
+# ---------------------------------------------------------------------------
+Claude	claude	80000
+ChatGPT	chatgpt	80000
+GPT	gpt	80000
+GPT-4o	gptfo	80000
+GPT-4	gptf	60000
+OpenAI	openai	80000
+Gemini	gemini	80000
+Copilot	copilot	80000
+Llama	llama	60000
+Mistral	mistral	60000
+DeepSeek	deepseek	80000
+Anthropic	anthropic	80000
+Perplexity	perplexity	60000
+Kiro	kiro	60000
+
+# ---------------------------------------------------------------------------
+# 编辑器与 IDE
+# ---------------------------------------------------------------------------
+VS Code	vscode	60000
+Xcode	xcode	60000
+IntelliJ	intellij	60000
+PyCharm	pycharm	60000
+Cursor	cursor	60000
+WebStorm	webstorm	40000
+Vim	vim	40000
+Neovim	neovim	40000
+Emacs	emacs	40000
+Sublime Text	sublimetext	40000
+Notepad++	notepadpp	40000
+
+# ---------------------------------------------------------------------------
+# 版本控制与 DevOps
+# ---------------------------------------------------------------------------
+GitHub	github	80000
+GitLab	gitlab	60000
+Bitbucket	bitbucket	40000
+Git	git	60000
+Docker	docker	80000
+Kubernetes	kubernetes	60000
+Helm	helm	40000
+Terraform	terraform	40000
+Ansible	ansible	40000
+Jenkins	jenkins	40000
+GitHub Actions	githubactions	40000
+Vercel	vercel	60000
+Netlify	netlify	40000
+Heroku	heroku	40000
+Cloudflare	cloudflare	40000
+Nginx	nginx	60000
+
+# ---------------------------------------------------------------------------
+# 云平台
+# ---------------------------------------------------------------------------
+AWS	aws	60000
+Azure	azure	60000
+Google Cloud	googlecloud	60000
+Alibaba Cloud	alibabacloud	40000
+
+# ---------------------------------------------------------------------------
+# 编程语言
+# ---------------------------------------------------------------------------
+Python	python	80000
+JavaScript	javascript	80000
+TypeScript	typescript	80000
+Swift	swift	80000
+Kotlin	kotlin	60000
+Java	java	60000
+Go	go	25000
+Rust	rust	60000
+Golang	golang	60000
+C++	cpp	60000
+C#	csharp	60000
+Dart	dart	40000
+Ruby	ruby	40000
+PHP	php	40000
+Scala	scala	40000
+Haskell	haskell	40000
+Lua	lua	40000
+Elixir	elixir	40000
+Clojure	clojure	40000
+
+# ---------------------------------------------------------------------------
+# 框架与库
+# ---------------------------------------------------------------------------
+React	react	80000
+Vue	vue	80000
+Angular	angular	60000
+Next.js	nextjs	80000
+Nuxt.js	nuxtjs	60000
+Node.js	nodejs	80000
+Express	express	40000
+Django	django	60000
+Flask	flask	60000
+FastAPI	fastapi	60000
+Spring Boot	springboot	40000
+TensorFlow	tensorflow	60000
+PyTorch	pytorch	60000
+Pandas	pandas	60000
+NumPy	numpy	60000
+scikit-learn	scikitlearn	40000
+Tailwind CSS	tailwindcss	60000
+Bootstrap	bootstrap	60000
+
+# ---------------------------------------------------------------------------
+# 操作系统与平台
+# ---------------------------------------------------------------------------
+macOS	macos	80000
+iOS	ios	80000
+iPadOS	ipados	60000
+Windows	windows	60000
+Linux	linux	60000
+Android	android	60000
+Ubuntu	ubuntu	60000
+Debian	debian	40000
+Raspberry Pi	raspberrypi	40000
+
+# ---------------------------------------------------------------------------
+# Apple 生态
+# ---------------------------------------------------------------------------
+iPhone	iphone	80000
+iPad	ipad	80000
+iMac	imac	60000
+MacBook	macbook	60000
+Mac Pro	macpro	40000
+Mac mini	macmini	40000
+AirPods	airpods	60000
+Apple Watch	applewatch	60000
+App Store	appstore	60000
+iCloud	icloud	60000
+Siri	siri	60000
+Xcode	xcodeapp	40000
+
+# ---------------------------------------------------------------------------
+# 应用与产品
+# ---------------------------------------------------------------------------
+Figma	figma	80000
+Sketch	sketch	60000
+Notion	notion	80000
+Obsidian	obsidian	80000
+Miro	miro	40000
+Linear	linear	40000
+Jira	jira	60000
+Slack	slack	60000
+Zoom	zoom	60000
+Discord	discord	60000
+Telegram	telegram	60000
+WhatsApp	whatsapp	60000
+OpenCode	opencode	80000
+Wind	wind	60000
+Markdown	markdown	60000
+Homebrew	homebrew	60000
+Raycast	raycast	60000
+
+# ---------------------------------------------------------------------------
+# 文件格式与协议
+# ---------------------------------------------------------------------------
+JSON	json	60000
+XML	xml	60000
+YAML	yaml	60000
+CSV	csv	60000
+Markdown	markdownfmt	40000
+HTML	html	60000
+CSS	css	60000
+SQL	sql	60000
+REST	rest	40000
+GraphQL	graphql	60000
+gRPC	grpc	60000
+WebSocket	websocket	60000
+HTTP	http	60000
+HTTPS	https	60000
+SSH	ssh	60000
+JWT	jwt	40000
+OAuth	oauth	40000
+CORS	cors	40000
+
+# ---------------------------------------------------------------------------
+# 技术缩写（短键，部分与拼音重叠，权重降低保护中文）
+# ---------------------------------------------------------------------------
+API	api	40000
+SDK	sdk	40000
+IDE	ide	40000
+CLI	cli	40000
+GUI	gui	40000
+UI	ui	60000
+UX	ux	60000
+AI	ai	25000
+CI/CD	cicd	40000
+MVP	mvp	40000
+SaaS	saas	40000
+PaaS	paas	40000
+IaaS	iaas	40000
+PDF	pdf	60000
+PPT	ppt	60000
+URL	url	60000
+IP	ip	40000
+DNS	dns	40000
+VPN	vpn	60000
+USB	usb	40000
+HDMI	hdmi	40000
+WiFi	wifi	60000
+Bluetooth	bluetooth	40000
+OK	ok	25000
+
+# ---------------------------------------------------------------------------
+# 公司与品牌
+# ---------------------------------------------------------------------------
+Apple	apple	60000
+Google	google	60000
+Microsoft	microsoft	60000
+Meta	meta	40000
+Tesla	tesla	60000
+Netflix	netflix	60000
+Spotify	spotify	40000
+YouTube	youtube	60000
+Instagram	instagram	40000
+Twitter	twitter	40000
+Bilibili	bilibili	30000
+TikTok	tiktok	60000

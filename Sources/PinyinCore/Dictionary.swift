@@ -573,6 +573,20 @@ public final class PinyinDictionary {
         return result
     }
 
+    /// Exact English glossary entries on keys also used as Chinese initials. The
+    /// glossary stores plain == seg and the non-Chinese sentinel; requiring a
+    /// Latin letter in the display text excludes the symbol glossary.
+    func protectedEnglishChoices(for key: String) -> [String] {
+        guard key.utf8.count >= 2, !syllables.contains(key), initialsGroups[key] != nil else { return [] }
+        return entries(withPlainKey: key).compactMap { index in
+            let entry = entries[index]
+            guard entry.initials == "-", entry.seg == key, entry.weight >= 40_000,
+                  entry.word.utf8.contains(where: { (65...90).contains($0) || (97...122).contains($0) })
+            else { return nil }
+            return entry.word
+        }
+    }
+
     /// Heaviest entry whose canonical (fuzzy) reading equals the canonical key.
     func bestCanonEntryIndex(forKey canonicalKey: String) -> Int? { bestByCanon[canonicalKey] }
 
@@ -1062,6 +1076,18 @@ public final class PinyinDictionary {
                     && Double(candidate.weight) >= PinyinDictionary.typoStrongWordWeight {
                     promotedWords.append(candidate)
                 }
+            }
+            // Non-CJK promotion: when the highest-ranked word candidate is an exact
+            // key match for a non-CJK entry (English term or symbol) with sufficient
+            // weight, it is likely what the user intended and should lead the list.
+            // This fires only when no CJK word shares the same exact key (the CJK
+            // word would outrank the non-CJK one in `ranked` and block the rule).
+            // Requires ≥ 2 letters to avoid affecting single-character inputs.
+            if letters.count >= 2, let top = ranked.first,
+               top.plainKey == letters, !top.isAbbreviation,
+               let firstScalar = top.word.unicodeScalars.first, firstScalar.value < 0x3400,
+               Double(top.weight) >= 40000 {
+                promotedWords.append(top)
             }
         }
 

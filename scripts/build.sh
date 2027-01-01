@@ -20,7 +20,10 @@ if [ ! -f "$DICT_BIN" ] || [ "$VENDOR_DICT" -nt "$DICT_BIN" ] \
    || [ Resources/extra_words.tsv -nt "$DICT_BIN" ] \
    || [ Resources/corpus_freq.tsv -nt "$DICT_BIN" ] \
    || [ Resources/custom_words.tsv -nt "$DICT_BIN" ] \
-   || [ Resources/names_phrases.tsv -nt "$DICT_BIN" ]; then
+   || [ Resources/names_phrases.tsv -nt "$DICT_BIN" ] \
+   || [ Resources/common_phrases.tsv -nt "$DICT_BIN" ] \
+   || [ Resources/english_terms.tsv -nt "$DICT_BIN" ] \
+   || [ Resources/symbol_pinyin.tsv -nt "$DICT_BIN" ]; then
     python3 Tools/build_dict.py
 fi
 
